@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { Button as GlisseButton, Glass, Modal } from "glisse";
 import {
   api,
   photoImageUrl,
@@ -13,7 +14,7 @@ import { QuarantineModal } from "../components/QuarantineModal";
 import { verdictForPhoto } from "../components/photoMarks";
 import {
   Button,
-  Dialog,
+  ConfirmDialog,
   EmptyState,
   Icon,
   IconButton,
@@ -46,7 +47,15 @@ import {
   X,
 } from "reicon-react";
 
-/** Verdict action: tinted at rest, filled when hovered or when it is the photo's current verdict. */
+const VERDICT_GLASS_TINT: Record<Verdict, { rest: string; active: string }> = {
+  keep: { rest: "#1f7443", active: "#2f9a5c" },
+  unsure: { rest: "#9a6700", active: "#d99714" },
+  skip: { rest: "#525252", active: "#6a6a6a" },
+  reject: { rest: "#c2332a", active: "#d4473c" },
+  protected: { rest: "#525252", active: "#6a6a6a" },
+};
+
+/** Verdict action: Liquid Glass with semantic tint at rest, filled (or destructive) when active. */
 function VerdictButton({
   verdict,
   icon: Glyph,
@@ -64,34 +73,27 @@ function VerdictButton({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const v = VERDICT_STYLE[verdict];
-  const filled = current && verdict !== "skip";
+  const colors = VERDICT_GLASS_TINT[verdict];
+  const isRejectActive = current && verdict === "reject";
+  const isFilled = current && verdict !== "reject";
+
   return (
-    <button
+    <GlisseButton
       type="button"
+      size="lg"
+      variant={isFilled ? "filled" : "glass"}
+      destructive={isRejectActive}
+      tint={isRejectActive ? undefined : isFilled ? colors.active : colors.rest}
       disabled={disabled}
       aria-pressed={current}
       aria-keyshortcuts={hotkey}
       onClick={onClick}
-      data-verdict={verdict}
-      className={`verdict-btn group inline-flex h-12 min-w-[112px] items-center justify-center gap-2 rounded-btn px-4 text-sm font-semibold transition-[background-color,color,border-color] duration-150 disabled:pointer-events-none disabled:opacity-40 ${
-        verdict === "skip" ? "border-[1.5px] border-dashed" : ""
-      }`}
-      style={
-        {
-          "--v": v.color,
-          "--v-soft": v.soft,
-          "--v-ink": v.ink,
-          background: filled ? v.color : verdict === "skip" ? "transparent" : v.soft,
-          color: filled ? (verdict === "unsure" ? "var(--color-ink)" : "#fff") : v.ink,
-          borderColor: verdict === "skip" ? (current ? "var(--color-ink-2)" : v.color) : undefined,
-        } as React.CSSProperties
-      }
+      icon={<Glyph strokeWidth={verdict === "skip" ? 1.6 : 1.9} aria-hidden="true" />}
+      className="min-w-[104px] font-semibold"
     >
-      <Glyph size={18} strokeWidth={verdict === "skip" ? 1.5 : 2} />
       <span>{label}</span>
-      <kbd className="ml-1 font-sans text-xs font-medium opacity-60">{hotkey}</kbd>
-    </button>
+      <kbd className="ml-0.5 font-sans text-xs font-medium opacity-60">{hotkey}</kbd>
+    </GlisseButton>
   );
 }
 
@@ -221,6 +223,8 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
   );
   const [revisitIds, setRevisitIds] = useState<string[]>([]);
   const [showCompleteModal, setShowCompleteModal] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [lastAction, setLastAction] = useState<LastAction>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -659,8 +663,8 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
     }
   }, [lang, refreshSession, sessionId]);
 
-  const handleResetReview = useCallback(async () => {
-    if (!window.confirm(t.resetReviewConfirm)) return;
+  const handleConfirmResetReview = useCallback(async () => {
+    setResetting(true);
     setError(null);
     setToast(null);
     setShowCompleteModal(false);
@@ -674,11 +678,14 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
       setSelectedIdx(0);
       positionedTokenRef.current = 0;
       setAllEntryToken((tok) => tok + 1);
+      setShowResetConfirm(false);
       await refreshSession();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResetting(false);
     }
-  }, [refreshSession, sessionId, t.resetReviewConfirm]);
+  }, [refreshSession, sessionId]);
 
   const handleOpenTriage = useCallback(async () => {
     setError(null);
@@ -866,7 +873,7 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeDraft || verifyingPlan || triageEstimate) return;
+      if (activeDraft || verifyingPlan || triageEstimate || showResetConfirm) return;
       if (showCompleteModal) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -963,6 +970,7 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
     lastAction,
     photos.length,
     showCompleteModal,
+    showResetConfirm,
     tab,
     triageEstimate,
     verifyingPlan,
@@ -1022,24 +1030,25 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
     : null;
 
   return (
-    <div className="flex h-[calc(100vh-64px)] flex-col bg-paper">
-      {/* Row 1 — back arrow sits under the logo mark, the session name under the wordmark */}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 sm:px-8">
-        <div className="flex min-w-[200px] flex-1 flex-wrap items-center gap-x-6 gap-y-2">
-          <div className="flex min-w-0 items-center">
+    <div className="flex h-full flex-col bg-paper">
+      {/* Row 1 — back button, session title, progress & top actions */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-1 sm:px-8">
+        <div className="flex min-w-[200px] flex-1 flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex min-w-0 items-center gap-3">
             <IconButton
               icon={ArrowLeft}
               label={t.backToSessions}
+              variant="secondary"
+              size="sm"
               onClick={onBack}
-              className="-ml-3"
             />
-            <h1 className="-ml-1 max-w-[20rem] truncate text-lg font-semibold text-ink">
+            <h1 className="max-w-[20rem] truncate text-lg font-semibold text-ink">
               {summary?.session.name ?? sessionId}
             </h1>
           </div>
           {summary && tab !== "bursts" && (
-            <div className="flex min-w-0 items-center gap-4 text-sm tabular-nums">
-              <ProgressLine value={progressPct} className="w-24 shrink-0" />
+            <div className="flex min-w-0 items-center gap-3 text-sm tabular-nums">
+              <ProgressLine value={progressPct} width={96} />
               {tab === "revisit" ? (
                 <span className="truncate font-medium text-ink">{t.revisitBanner(photos.length)}</span>
               ) : unreviewedCount === 0 ? (
@@ -1069,23 +1078,29 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
 
         <div className="flex flex-wrap items-center gap-2">
           {triageJob ? (
-            <div className="inline-flex h-10 items-center gap-3 rounded-btn bg-table px-4 text-sm text-ink tabular-nums">
+            <Glass
+              variant="regular"
+              style={{ borderRadius: 999 }}
+              className="inline-flex h-10 items-center gap-3 px-4 text-sm text-ink tabular-nums"
+            >
               <ProgressLine
                 value={
                   triageJob.total > 0
                     ? Math.min(100, Math.round((triageJob.done / triageJob.total) * 100))
                     : 0
                 }
-                className="w-20 shrink-0"
+                width={80}
               />
-              <span>{t.triageProgressLabel(triageJob.done, triageJob.total)}</span>
-            </div>
+              <span className="whitespace-nowrap">
+                {t.triageProgressLabel(triageJob.done, triageJob.total)}
+              </span>
+            </Glass>
           ) : (
             (yellowCount > 0 || (summary?.unconfirmed_burst_count ?? 0) > 0) && (
               <Button
                 variant="secondary"
                 icon={Sparkles}
-                disabled={triageLoading || triageRunning}
+                loading={triageLoading || triageRunning}
                 onClick={() => void handleOpenTriage()}
               >
                 {triageRunning ? t.triageRunningBtn : t.triageRunBtn}
@@ -1111,38 +1126,42 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
         </div>
       </div>
 
-      {/* Row 2 — filters as one segmented control, each verdict carrying its color */}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pb-4 pt-2 sm:px-8">
-        <Tabs
-          variant="segmented"
-          value={tab}
-          items={tabs.map((item) => ({
-            id: item.id,
-            label: item.label,
-            count: item.count,
-            attention: item.id === "red" && (item.count ?? 0) > 0,
-            verdict:
-              item.id === "yellow"
-                ? "unsure"
-                : item.id === "red"
-                  ? "reject"
-                  : item.id === "kept"
-                    ? "keep"
-                    : item.id === "exempt"
-                      ? "protected"
-                      : undefined,
-          }))}
-          onChange={(id) => {
-            if (id === "all") {
-              enterAllTab();
-            } else {
-              setShowCompleteModal(false);
-              setTab(id);
-              setSelectedIdx(0);
-              setRescueBannerPhotoId(null);
-            }
-          }}
-        />
+      {/* Row 2 — filters as one Liquid Glass segmented control, each verdict carrying its color */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pb-3 pt-2 sm:px-8">
+        <div className="scrollbar-none max-w-full overflow-x-auto py-0.5">
+          <Tabs
+            variant="segmented"
+            size="sm"
+            value={tab}
+            ariaLabel={summary?.session.name ?? "Filter"}
+            items={tabs.map((item) => ({
+              id: item.id,
+              label: item.label,
+              count: item.count,
+              attention: item.id === "red" && (item.count ?? 0) > 0,
+              verdict:
+                item.id === "yellow"
+                  ? "unsure"
+                  : item.id === "red"
+                    ? "reject"
+                    : item.id === "kept"
+                      ? "keep"
+                      : item.id === "exempt"
+                        ? "protected"
+                        : undefined,
+            }))}
+            onChange={(id) => {
+              if (id === "all") {
+                enterAllTab();
+              } else {
+                setShowCompleteModal(false);
+                setTab(id);
+                setSelectedIdx(0);
+                setRescueBannerPhotoId(null);
+              }
+            }}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           {tab === "all" && leftRedCount > 0 && (
             <button
@@ -1212,10 +1231,11 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
                             burstZoomed ? "sharpest" : undefined,
                           )}
                           alt=""
+                          data-glisse-backdrop=""
                           className="h-full w-full object-contain"
                         />
                         {chosen && (
-                          <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-keep text-white">
+                          <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-keep text-white shadow-sm">
                             <Check size={16} strokeWidth={2} />
                           </span>
                         )}
@@ -1235,219 +1255,242 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
                 })}
               </div>
 
-              <div className="flex items-center justify-between gap-4 pt-6">
-                <Button
-                  variant={burstZoomed ? "primary" : "secondary"}
-                  icon={Maximize}
-                  aria-pressed={burstZoomed}
-                  onClick={() => setBurstZoomed((z) => !z)}
+              <div className="flex justify-center pt-5">
+                <Glass
+                  variant="regular"
+                  style={{ borderRadius: 999 }}
+                  className="inline-flex items-center gap-3 px-3 py-2"
                 >
-                  {t.burstSyncZoom}
-                </Button>
-                <Button variant="primary" onClick={() => void handleConfirmBurst()}>
-                  {t.burstConfirmNext}
-                </Button>
+                  <Button
+                    variant={burstZoomed ? "primary" : "secondary"}
+                    icon={Maximize}
+                    aria-pressed={burstZoomed}
+                    onClick={() => setBurstZoomed((z) => !z)}
+                  >
+                    {t.burstSyncZoom}
+                  </Button>
+                  <Button variant="primary" onClick={() => void handleConfirmBurst()}>
+                    {t.burstConfirmNext}
+                  </Button>
+                </Glass>
               </div>
             </>
           )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          {/* Loupe stage */}
-          <div className="intent relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-table p-6 sm:px-20">
-            {photosLoading ? (
-              <Loading label={t.loading} />
-            ) : !activePhoto ? (
-              <div className="flex max-w-md flex-col items-center gap-4 text-center">
-                <h2 className="text-lg font-semibold text-ink">
-                  {unreviewedCount === 0 ? t.reviewCompleteTitle : t.noPhotosInBucket}
-                </h2>
-                <p className="text-sm text-ink-2 tabular-nums">
-                  {unreviewedCount > 0
-                    ? t.reviewRemainingDesc(unreviewedCount, actionableRed)
-                    : actionableRed > 0 || yellowCount > 0
-                      ? t.reviewCompleteDesc(keptCount, yellowCount, actionableRed)
-                      : t.reviewCompleteClean(keptCount)}
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
-                  {tab !== "all" && (summary?.active_total_photos ?? 0) > 0 && (
-                    <Button variant="primary" onClick={enterAllTab}>
-                      {t.reviewViewAll}
+          {/* Loupe stage — full-height light table with safe-margin floating Liquid Glass HUD */}
+          <div className="intent relative flex min-h-0 flex-1 flex-col overflow-hidden bg-table">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center px-6 pb-3 pt-5 sm:px-20">
+              {photosLoading ? (
+                <Loading label={t.loading} />
+              ) : !activePhoto ? (
+                <div className="flex max-w-md flex-col items-center gap-4 text-center">
+                  <h2 className="text-lg font-semibold text-ink">
+                    {unreviewedCount === 0 ? t.reviewCompleteTitle : t.noPhotosInBucket}
+                  </h2>
+                  <p className="text-sm text-ink-2 tabular-nums">
+                    {unreviewedCount > 0
+                      ? t.reviewRemainingDesc(unreviewedCount, actionableRed)
+                      : actionableRed > 0 || yellowCount > 0
+                        ? t.reviewCompleteDesc(keptCount, yellowCount, actionableRed)
+                        : t.reviewCompleteClean(keptCount)}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
+                    {tab !== "all" && (summary?.active_total_photos ?? 0) > 0 && (
+                      <Button variant="primary" onClick={enterAllTab}>
+                        {t.reviewViewAll}
+                      </Button>
+                    )}
+                    {actionableRed > 0 && (
+                      <Button variant="mark" icon={Trash} onClick={() => void handleOpenQuarantine()}>
+                        {t.reviewCompleteConfirm(actionableRed)}
+                      </Button>
+                    )}
+                    {yellowCount > 0 && tab !== "yellow" && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setTab("yellow");
+                          setSelectedIdx(0);
+                        }}
+                      >
+                        {t.reviewCompleteUnsure(yellowCount)}
+                      </Button>
+                    )}
+                    {tab === "unreviewed" && (summary?.active_total_photos ?? 0) > 0 && (
+                      <Button variant="ghost" onClick={() => setShowResetConfirm(true)}>
+                        {t.resetReview}
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={onBack}>
+                      {t.backToSessions}
                     </Button>
-                  )}
-                  {actionableRed > 0 && (
-                    <Button variant="mark" icon={Trash} onClick={() => void handleOpenQuarantine()}>
-                      {t.reviewCompleteConfirm(actionableRed)}
-                    </Button>
-                  )}
-                  {yellowCount > 0 && tab !== "yellow" && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setTab("yellow");
-                        setSelectedIdx(0);
-                      }}
-                    >
-                      {t.reviewCompleteUnsure(yellowCount)}
-                    </Button>
-                  )}
-                  {tab === "unreviewed" && (summary?.active_total_photos ?? 0) > 0 && (
-                    <Button variant="ghost" onClick={() => void handleResetReview()}>
-                      {t.resetReview}
-                    </Button>
-                  )}
-                  <Button variant="ghost" onClick={onBack}>
-                    {t.backToSessions}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {photos.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={t.uiPrevPhoto}
-                    title={t.uiPrevPhoto}
-                    disabled={clampedIdx <= 0}
-                    onClick={() => {
-                      setSelectedIdx((i) => Math.max(0, i - 1));
-                      setRescueBannerPhotoId(null);
-                    }}
-                    className="reveal absolute left-4 top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-paper text-ink transition hover:bg-table-2 disabled:invisible sm:left-6"
-                  >
-                    <Icon as={ChevronLeft} />
-                  </button>
-                )}
-
-                <img
-                  key={activePhoto.photo_id}
-                  src={photoImageUrl(activePhoto.photo_id, "loupe")}
-                  alt={activePhoto.stem}
-                  className="loupe-enter max-h-full max-w-full select-none rounded-[4px] object-contain"
-                />
-
-                {photos.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={t.uiNextPhoto}
-                    title={t.uiNextPhoto}
-                    disabled={clampedIdx >= photos.length - 1}
-                    onClick={() => {
-                      setSelectedIdx((i) => Math.min(photos.length - 1, i + 1));
-                      setRescueBannerPhotoId(null);
-                    }}
-                    className="reveal absolute right-4 top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-paper text-ink transition hover:bg-table-2 disabled:invisible sm:right-6"
-                  >
-                    <Icon as={ChevronRight} />
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Caption + verdict bar */}
-          {activePhoto && (
-            <div className="bg-paper px-4 py-4 sm:px-8">
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-                <div className="flex min-w-0 flex-1 items-center gap-4 text-sm tabular-nums">
-                  <span className="text-lg font-semibold text-ink">
-                    {formatSeq(activePhoto.seq_no, totalForSeq)}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-medium text-ink">{activePhoto.stem}</span>
-                      <span className="shrink-0 text-ink-3">
-                        {clampedIdx + 1} / {photos.length}
-                      </span>
-                    </div>
-                    <div className="flex min-w-0 items-center gap-2 text-ink-2">
-                      {activeVisual?.label && activeVerdict && (
-                        <span
-                          className="inline-flex shrink-0 items-center gap-1 font-medium"
-                          style={{ color: VERDICT_STYLE[activeVerdict].ink }}
-                        >
-                          {activeVerdict === "protected" ? (
-                            <Icon as={Lock} className="-ml-1" />
-                          ) : (
-                            <StatusDot verdict={activeVerdict} className="-ml-2" />
-                          )}
-                          {plainLabel(activeVisual.label)}
-                        </span>
-                      )}
-                      {activePhoto.reason_labels.length > 0 && (
-                        <span className="truncate" title={activePhoto.reason_labels.join("；")}>
-                          {activePhoto.reason_labels.join("；")}
-                        </span>
-                      )}
-                    </div>
                   </div>
                 </div>
+              ) : (
+                <>
+                  {photos.length > 1 && (
+                    <div className="reveal absolute left-4 top-1/2 z-10 -translate-y-1/2 sm:left-6">
+                      <GlisseButton
+                        type="button"
+                        size="lg"
+                        variant="glass"
+                        aria-label={t.uiPrevPhoto}
+                        title={t.uiPrevPhoto}
+                        disabled={clampedIdx <= 0}
+                        onClick={() => {
+                          setSelectedIdx((i) => Math.max(0, i - 1));
+                          setRescueBannerPhotoId(null);
+                        }}
+                        icon={<ChevronLeft strokeWidth={1.7} aria-hidden="true" />}
+                        className="disabled:invisible"
+                      />
+                    </div>
+                  )}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <VerdictButton
-                    verdict="keep"
-                    icon={Check}
-                    label={t.actionKeep}
-                    hotkey="P"
-                    current={activeVerdict === "keep"}
-                    onClick={() => void applyVerdict(activePhoto, "normal")}
+                  <img
+                    key={activePhoto.photo_id}
+                    src={photoImageUrl(activePhoto.photo_id, "loupe")}
+                    alt={activePhoto.stem}
+                    data-glisse-backdrop=""
+                    className="loupe-enter max-h-full max-w-full select-none rounded-[6px] object-contain shadow-[0_8px_30px_rgba(0,0,0,0.08)]"
                   />
-                  <VerdictButton
-                    verdict="unsure"
-                    icon={HelpCircle}
-                    label={t.actionUnsure}
-                    hotkey="U"
-                    current={activeVerdict === "unsure"}
-                    onClick={() => void applyVerdict(activePhoto, "yellow")}
-                  />
-                  <VerdictButton
-                    verdict="skip"
-                    icon={SkipNext}
-                    label={t.actionSkip}
-                    hotkey="S"
-                    current={activeVerdict === "skip"}
-                    onClick={() => handleSkip(activePhoto)}
-                  />
-                  <VerdictButton
-                    verdict="reject"
-                    icon={X}
-                    label={t.actionReject}
-                    hotkey="X"
-                    current={activeVerdict === "reject"}
-                    disabled={activePhoto.is_protected}
-                    onClick={() => void applyVerdict(activePhoto, "red")}
-                  />
-                  <IconButton
-                    icon={Undo}
-                    label={`${t.actionUndo} ⌘Z`}
-                    onClick={() => void handleUndo(activePhoto.photo_id)}
-                  />
-                </div>
-              </div>
 
-              {/* Optional rescue reason after pulling a photo back from the reject pile */}
-              {rescueBannerPhotoId === activePhoto.photo_id && (
-                <div className="fade-enter mt-4 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="mr-2 text-ink-2">{t.rescueReasonPrompt}</span>
-                  {t.rescueReasons.map((r) => (
-                    <Button
-                      key={r.tag}
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void applyVerdict(activePhoto, "normal", r.tag)}
-                    >
-                      {r.label}
-                    </Button>
-                  ))}
-                </div>
+                  {photos.length > 1 && (
+                    <div className="reveal absolute right-4 top-1/2 z-10 -translate-y-1/2 sm:right-6">
+                      <GlisseButton
+                        type="button"
+                        size="lg"
+                        variant="glass"
+                        aria-label={t.uiNextPhoto}
+                        title={t.uiNextPhoto}
+                        disabled={clampedIdx >= photos.length - 1}
+                        onClick={() => {
+                          setSelectedIdx((i) => Math.min(photos.length - 1, i + 1));
+                          setRescueBannerPhotoId(null);
+                        }}
+                        icon={<ChevronRight strokeWidth={1.7} aria-hidden="true" />}
+                        className="disabled:invisible"
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
-          )}
+
+            {/* Floating Liquid Glass caption + verdict capsule in bottom stage breathing room */}
+            {activePhoto && (
+              <div className="shrink-0 px-4 pb-4 pt-1 sm:px-8">
+                <Glass
+                  variant="regular"
+                  style={{ borderRadius: 24 }}
+                  className="mx-auto w-full max-w-6xl px-4 py-2.5 sm:px-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3.5 text-sm tabular-nums">
+                      <span className="text-lg font-semibold text-ink">
+                        {formatSeq(activePhoto.seq_no, totalForSeq)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-medium text-ink">{activePhoto.stem}</span>
+                          <span className="shrink-0 text-ink-3">
+                            {clampedIdx + 1} / {photos.length}
+                          </span>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2 text-ink-2">
+                          {activeVisual?.label && activeVerdict && (
+                            <span
+                              className="inline-flex shrink-0 items-center gap-1 font-medium"
+                              style={{ color: VERDICT_STYLE[activeVerdict].ink }}
+                            >
+                              {activeVerdict === "protected" ? (
+                                <Icon as={Lock} className="-ml-1" />
+                              ) : (
+                                <StatusDot verdict={activeVerdict} className="-ml-2" />
+                              )}
+                              {plainLabel(activeVisual.label)}
+                            </span>
+                          )}
+                          {activePhoto.reason_labels.length > 0 && (
+                            <span className="truncate" title={activePhoto.reason_labels.join("；")}>
+                              {activePhoto.reason_labels.join("；")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <VerdictButton
+                        verdict="keep"
+                        icon={Check}
+                        label={t.actionKeep}
+                        hotkey="P"
+                        current={activeVerdict === "keep"}
+                        onClick={() => void applyVerdict(activePhoto, "normal")}
+                      />
+                      <VerdictButton
+                        verdict="unsure"
+                        icon={HelpCircle}
+                        label={t.actionUnsure}
+                        hotkey="U"
+                        current={activeVerdict === "unsure"}
+                        onClick={() => void applyVerdict(activePhoto, "yellow")}
+                      />
+                      <VerdictButton
+                        verdict="skip"
+                        icon={SkipNext}
+                        label={t.actionSkip}
+                        hotkey="S"
+                        current={activeVerdict === "skip"}
+                        onClick={() => handleSkip(activePhoto)}
+                      />
+                      <VerdictButton
+                        verdict="reject"
+                        icon={X}
+                        label={t.actionReject}
+                        hotkey="X"
+                        current={activeVerdict === "reject"}
+                        disabled={activePhoto.is_protected}
+                        onClick={() => void applyVerdict(activePhoto, "red")}
+                      />
+                      <IconButton
+                        icon={Undo}
+                        variant="secondary"
+                        label={`${t.actionUndo} ⌘Z`}
+                        onClick={() => void handleUndo(activePhoto.photo_id)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Optional rescue reason after pulling a photo back from the reject pile */}
+                  {rescueBannerPhotoId === activePhoto.photo_id && (
+                    <div className="fade-enter mt-3 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-3 text-sm">
+                      <span className="mr-1 text-ink-2">{t.rescueReasonPrompt}</span>
+                      {t.rescueReasons.map((r) => (
+                        <Button
+                          key={r.tag}
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void applyVerdict(activePhoto, "normal", r.tag)}
+                        >
+                          {r.label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </Glass>
+              </div>
+            )}
+          </div>
 
           {/* Virtualized filmstrip — every frame framed in its verdict color */}
           <div
             ref={stripParentRef}
-            className="scrollbar-none h-[124px] shrink-0 overflow-x-auto bg-paper px-4 pb-4 sm:px-8"
+            data-native-wheel=""
+            className="scrollbar-none h-[124px] shrink-0 overflow-x-auto bg-paper px-4 pb-3 pt-2 sm:px-8"
           >
             <div
               className="relative h-full"
@@ -1495,7 +1538,7 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
                       veiled={visual.isFinalized && !isSelected}
                       className={`h-20 w-full transition-[box-shadow,transform] duration-200 ${
                         isSelected
-                          ? "shadow-[0_0_0_2px_var(--color-paper),0_0_0_4px_var(--color-ink)]"
+                          ? "shadow-[0_0_0_2px_var(--color-paper),0_0_0_4px_var(--lg-fill)]"
                           : "group-hover:-translate-y-0.5"
                       }`}
                     />
@@ -1567,90 +1610,122 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
         )}
       </NoticeDock>
 
-      {/* Round-completion dialog (locks background controls against misclicks) */}
-      {showCompleteModal && (
-        <Dialog labelledBy="complete-title" width={600}>
-          <div className="p-8 sm:p-12">
-            <h2 id="complete-title" className="text-lg font-semibold text-ink">
-              {sessionStats.undecided.length === 0
-                ? t.completeModalAllDoneTitle
-                : t.completeModalReachedEndTitle}
-            </h2>
-            <p className="mt-1 text-sm text-ink-2 tabular-nums">
-              {sessionStats.undecided.length === 0
-                ? t.completeModalAllDoneSubtitle(sessionStats.total)
-                : t.completeModalPendingSubtitle(sessionStats.undecided.length)}
-            </p>
-
-            <dl className="mt-12 grid grid-cols-2 gap-x-8 gap-y-8 sm:grid-cols-4">
-              {(
-                [
-                  ["keep", sessionStats.kept, t.completeStatKept],
-                  ["reject", sessionStats.reject, t.completeStatReject],
-                  ["unsure", sessionStats.unsure, t.completeStatUnsure],
-                  ["skip", sessionStats.pendingCount, t.completeStatPending],
-                ] as const
-              ).map(([kind, value, label]) => (
-                <div key={label}>
-                  <dd className="text-[32px] font-semibold leading-10 text-ink tabular-nums">{value}</dd>
-                  <dt className="mt-1 flex items-center gap-1 text-sm text-ink-2">
-                    <StatusDot verdict={kind} className="-ml-2" />
-                    {label}
-                  </dt>
-                </div>
-              ))}
-            </dl>
-
-            <div className="mt-12 flex flex-wrap items-center justify-end gap-2">
-              <Button variant="ghost" onClick={() => setShowCompleteModal(false)}>
-                {t.completeActionClose}
+      {/* Round-completion modal (locks background controls against misclicks) */}
+      <Modal
+        open={showCompleteModal}
+        onOpenChange={setShowCompleteModal}
+        size="lg"
+        title={
+          sessionStats.undecided.length === 0
+            ? t.completeModalAllDoneTitle
+            : t.completeModalReachedEndTitle
+        }
+        style={
+          {
+            "--lg-modal-width": "580px",
+            "--lg-modal-radius": "24px",
+          } as CSSProperties
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowCompleteModal(false)}>
+              {t.completeActionClose}
+            </Button>
+            {tab === "revisit" && (
+              <Button variant="secondary" onClick={enterAllTab}>
+                {t.reviewViewAll}
               </Button>
-              {tab === "revisit" && (
-                <Button variant="secondary" onClick={enterAllTab}>
-                  {t.reviewViewAll}
-                </Button>
-              )}
-              {sessionStats.reject > 0 && (
-                <Button
-                  variant={sessionStats.undecided.length === 0 ? "mark" : "secondary"}
-                  icon={Trash}
-                  onClick={() => void handleOpenQuarantine()}
-                >
-                  {t.completeActionQuarantine(sessionStats.reject)}
-                </Button>
-              )}
-              {sessionStats.undecided.length > 0 && (
-                <Button variant="primary" onClick={enterRevisitPass}>
-                  {t.completeActionRevisit(sessionStats.undecided.length)}
-                </Button>
-              )}
-            </div>
-          </div>
-        </Dialog>
-      )}
+            )}
+            {sessionStats.reject > 0 && (
+              <Button
+                variant={sessionStats.undecided.length === 0 ? "mark" : "secondary"}
+                icon={Trash}
+                onClick={() => void handleOpenQuarantine()}
+              >
+                {t.completeActionQuarantine(sessionStats.reject)}
+              </Button>
+            )}
+            {sessionStats.undecided.length > 0 && (
+              <Button variant="primary" onClick={enterRevisitPass}>
+                {t.completeActionRevisit(sessionStats.undecided.length)}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <p className="text-sm text-ink-2 tabular-nums">
+          {sessionStats.undecided.length === 0
+            ? t.completeModalAllDoneSubtitle(sessionStats.total)
+            : t.completeModalPendingSubtitle(sessionStats.undecided.length)}
+        </p>
 
-      {triageEstimate && (
-        <Dialog
-          labelledBy="triage-confirm-title"
-          onDismiss={triageRunning ? undefined : () => setTriageEstimate(null)}
-          width={520}
-        >
-          <div className="flex flex-col gap-6 p-8">
-            <div className="flex items-center justify-between gap-4">
-              <h2 id="triage-confirm-title" className="text-lg font-semibold text-ink">
-                {triageEstimate.requires_unpriced_confirmation
-                  ? t.triageModalUnpricedTitle
-                  : t.triageModalTitle}
-              </h2>
-              {!triageRunning && (
-                <IconButton
-                  icon={X}
-                  label={t.uiDismiss}
-                  onClick={() => setTriageEstimate(null)}
-                />
-              )}
+        <dl className="mt-8 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-4">
+          {(
+            [
+              ["keep", sessionStats.kept, t.completeStatKept],
+              ["reject", sessionStats.reject, t.completeStatReject],
+              ["unsure", sessionStats.unsure, t.completeStatUnsure],
+              ["skip", sessionStats.pendingCount, t.completeStatPending],
+            ] as const
+          ).map(([kind, value, label]) => (
+            <div key={label}>
+              <dd className="text-[32px] font-semibold leading-10 text-ink tabular-nums">{value}</dd>
+              <dt className="mt-1 flex items-center gap-1 text-sm text-ink-2">
+                <StatusDot verdict={kind} className="-ml-2" />
+                {label}
+              </dt>
             </div>
+          ))}
+        </dl>
+      </Modal>
 
+      <Modal
+        open={triageEstimate !== null}
+        onOpenChange={(next) => {
+          if (!next && !triageRunning) setTriageEstimate(null);
+        }}
+        dismissible={!triageRunning}
+        closeButton={!triageRunning}
+        size="lg"
+        title={
+          triageEstimate?.requires_unpriced_confirmation
+            ? t.triageModalUnpricedTitle
+            : t.triageModalTitle
+        }
+        style={
+          {
+            "--lg-modal-width": "520px",
+            "--lg-modal-radius": "24px",
+          } as CSSProperties
+        }
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={triageRunning}
+              onClick={() => setTriageEstimate(null)}
+            >
+              {t.triageModalCancel}
+            </Button>
+            {triageEstimate && triageEstimate.total_units > 0 && (
+              <Button
+                variant="primary"
+                loading={triageRunning}
+                disabled={!triageEstimate.vlm_backend_ready}
+                onClick={() => void handleConfirmTriage()}
+              >
+                {triageRunning
+                  ? t.triageRunningBtn
+                  : triageEstimate.requires_unpriced_confirmation
+                    ? t.triageModalConfirmUnpriced(triageEstimate.unpriced_max_photos)
+                    : t.triageModalConfirm}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {triageEstimate && (
+          <div className="flex flex-col gap-5">
             {triageEstimate.total_units === 0 ? (
               <p className="text-sm text-ink-2">{t.triageModalEmpty}</p>
             ) : (
@@ -1688,7 +1763,7 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
             )}
 
             {triageEstimate.requires_unpriced_confirmation && triageEstimate.total_units > 0 && (
-              <p className="rounded-panel bg-table px-4 py-3 text-sm leading-6 text-unsure-ink">
+              <p className="rounded-panel bg-unsure-soft/75 px-4 py-3 text-sm leading-6 text-unsure-ink">
                 {t.triageModalUnpricedWarning(triageEstimate.unpriced_max_photos)}
               </p>
             )}
@@ -1696,32 +1771,21 @@ export function ReviewView({ sessionId, onBack, onGoInsights, onOpenAgent }: Rev
             {!triageEstimate.vlm_backend_ready && triageEstimate.total_units > 0 && (
               <p className="text-sm text-reject-ink">{t.triageModalNotReady}</p>
             )}
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button
-                variant="ghost"
-                disabled={triageRunning}
-                onClick={() => setTriageEstimate(null)}
-              >
-                {t.triageModalCancel}
-              </Button>
-              {triageEstimate.total_units > 0 && (
-                <Button
-                  variant="primary"
-                  disabled={triageRunning || !triageEstimate.vlm_backend_ready}
-                  onClick={() => void handleConfirmTriage()}
-                >
-                  {triageRunning
-                    ? t.triageRunningBtn
-                    : triageEstimate.requires_unpriced_confirmation
-                      ? t.triageModalConfirmUnpriced(triageEstimate.unpriced_max_photos)
-                      : t.triageModalConfirm}
-                </Button>
-              )}
-            </div>
           </div>
-        </Dialog>
-      )}
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={showResetConfirm}
+        onOpenChange={setShowResetConfirm}
+        title={t.resetReview}
+        description={t.resetReviewConfirm}
+        confirmLabel={t.resetReview}
+        cancelLabel={t.modalCancel}
+        destructive
+        busy={resetting}
+        onConfirm={() => void handleConfirmResetReview()}
+      />
 
       {(verifyingPlan || activeDraft) && (
         <QuarantineModal

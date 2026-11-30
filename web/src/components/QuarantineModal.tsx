@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Modal } from "glisse";
 import {
   api,
   photoImageUrl,
@@ -6,7 +7,7 @@ import {
   type VerifierReport,
 } from "../api";
 import { useI18n, type Messages } from "../i18n";
-import { Button, Dialog, Icon, ProgressLine } from "./ui";
+import { Button, Icon, ProgressLine } from "./ui";
 import { AlertTriangle, Check, Folder, Sparkles } from "reicon-react";
 
 interface QuarantineModalProps {
@@ -171,14 +172,28 @@ export function QuarantineModal({
   ].filter((c): c is string => Boolean(c));
 
   return (
-    <Dialog labelledBy="quarantine-modal-title" width={880} onDismiss={applying ? undefined : onClose}>
-      {/* Header */}
-      <div className="shrink-0 px-8 pb-6 pt-8 sm:px-12 sm:pt-12">
-        <h2 id="quarantine-modal-title" className="text-lg font-semibold text-ink">
-          {t.modalTitle}
-        </h2>
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next && !applying) onClose();
+      }}
+      dismissible={!applying}
+      size="lg"
+      style={
+        {
+          "--lg-modal-width": "860px",
+          "--lg-modal-radius": "24px",
+        } as CSSProperties
+      }
+    >
+      <Modal.Header>
+        <Modal.Title>{t.modalTitle}</Modal.Title>
+        {!applying && <Modal.Close />}
+      </Modal.Header>
+
+      <Modal.Body className="space-y-6">
         {!verifying && plan && items.length > 0 && (
-          <p className="mt-1 text-sm text-ink-2 tabular-nums">
+          <p className="text-sm text-ink-2 tabular-nums">
             {t.modalSummary(selectedIds.size)}
             {counts.map((c) => (
               <span key={c} className="ml-4 text-ink-3">
@@ -187,39 +202,33 @@ export function QuarantineModal({
             ))}
           </p>
         )}
-      </div>
 
-      {verifying || !draft ? (
-        <div className="space-y-6 px-8 pb-12 sm:px-12">
-          <div className="flex items-center gap-4">
-            <ProgressLine indeterminate className="w-32" />
-            <span className="text-sm font-medium text-ink">{t.verifierAuditingTitle}</span>
+        {verifying || !draft ? (
+          <div className="space-y-6 py-4">
+            <div className="flex items-center gap-4">
+              <ProgressLine indeterminate width={144} />
+              <span className="whitespace-nowrap text-sm font-medium text-ink">
+                {t.verifierAuditingTitle}
+              </span>
+            </div>
+            <ul className="space-y-1 text-sm text-ink-2">
+              <li>{t.verifierAuditingLayer1}</li>
+              <li>{t.verifierAuditingLayer2}</li>
+            </ul>
           </div>
-          <ul className="space-y-1 text-sm text-ink-2">
-            <li>{t.verifierAuditingLayer1}</li>
-            <li>{t.verifierAuditingLayer2}</li>
-          </ul>
-        </div>
-      ) : !plan || draft.selected_count === 0 ? (
-        <div className="space-y-8 px-8 pb-8 sm:px-12 sm:pb-12">
-          {report && <VerifierBanner report={report} t={t} />}
-          <p className="text-sm text-ink-2">
-            {flaggedCount > 0 ? t.verifierAllFlaggedEmpty : t.modalEmpty}
-          </p>
-          <div className="flex justify-end">
-            <Button variant="secondary" onClick={onClose}>
-              {t.modalCancel}
-            </Button>
+        ) : !plan || draft.selected_count === 0 ? (
+          <div className="space-y-6 py-2">
+            {report && <VerifierBanner report={report} t={t} />}
+            <p className="text-sm text-ink-2">
+              {flaggedCount > 0 ? t.verifierAllFlaggedEmpty : t.modalEmpty}
+            </p>
           </div>
-        </div>
-      ) : (
-        <>
-          {/* Scrollable body */}
-          <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-8 pb-8 sm:px-12">
+        ) : (
+          <>
             {report && <VerifierBanner report={report} t={t} />}
 
             {draft.high_ratio_warning && (
-              <p className="flex items-center gap-2 text-sm font-medium text-unsure-ink">
+              <p className="flex items-center gap-2 rounded-panel bg-unsure-soft/75 px-4 py-3 text-sm font-medium text-unsure-ink">
                 <Icon as={AlertTriangle} />
                 {t.modalHighRatioWarn(ratioPct)}
               </p>
@@ -244,7 +253,7 @@ export function QuarantineModal({
                     className="group flex flex-col gap-2 text-left"
                   >
                     <div
-                      className={`relative aspect-[4/3] w-full overflow-hidden rounded-chip border-2 bg-table bg-clip-padding transition-[border-color] duration-200 ${
+                      className={`relative aspect-[4/3] w-full overflow-hidden rounded-tile border-2 bg-table bg-clip-padding transition-[border-color] duration-200 ${
                         checked ? "border-reject" : "border-transparent group-hover:border-line"
                       }`}
                     >
@@ -252,7 +261,8 @@ export function QuarantineModal({
                         src={photoImageUrl(it.photo_id, "grid")}
                         alt={filename}
                         loading="lazy"
-                        className={`h-full w-full rounded-[5px] object-cover transition-[filter,opacity] duration-300 ${
+                        data-glisse-backdrop=""
+                        className={`h-full w-full rounded-[8px] object-cover transition-[filter,opacity] duration-300 ${
                           checked ? "opacity-70 grayscale" : ""
                         }`}
                       />
@@ -260,8 +270,8 @@ export function QuarantineModal({
                         aria-hidden="true"
                         className={`absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full transition-colors duration-150 ${
                           checked
-                            ? "bg-reject text-white"
-                            : "bg-paper/80 shadow-[inset_0_0_0_1.5px_var(--color-ink-3)]"
+                            ? "bg-reject text-white shadow-sm"
+                            : "bg-paper/85 shadow-[inset_0_0_0_1.5px_var(--color-ink-3)]"
                         }`}
                       >
                         {checked && <Check size={16} strokeWidth={2} />}
@@ -290,17 +300,26 @@ export function QuarantineModal({
                 {error}
               </p>
             )}
-          </div>
+          </>
+        )}
+      </Modal.Body>
 
-          {/* Footer */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 px-8 py-6 sm:px-12">
-            <div className="flex flex-wrap items-center gap-4 text-sm text-ink-2 tabular-nums">
+      {!verifying && draft && (!plan || draft.selected_count === 0) ? (
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onClose}>
+            {t.modalCancel}
+          </Button>
+        </Modal.Footer>
+      ) : !verifying && draft && plan ? (
+        <Modal.Footer>
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-sm text-ink-2 tabular-nums">
               <Button variant="ghost" size="sm" disabled={applying} onClick={handleToggleAll}>
                 {allSelected ? t.modalDeselectAll : t.modalSelectAll}
               </Button>
               <span>{t.modalSelectedCount(selectedIds.size, items.length)}</span>
               {items.length - selectedIds.size > 0 && selectedIds.size > 0 && (
-                <span className="hidden md:inline">
+                <span className="hidden md:inline text-ink-3">
                   {t.modalUncheckedStayHint(items.length - selectedIds.size)}
                 </span>
               )}
@@ -319,15 +338,16 @@ export function QuarantineModal({
               </Button>
               <Button
                 variant="mark"
-                disabled={applying || selectedIds.size === 0}
+                loading={applying}
+                disabled={selectedIds.size === 0}
                 onClick={() => void handleConfirm()}
               >
                 {applying ? t.modalApplying : t.modalConfirmWithCount(selectedIds.size)}
               </Button>
             </div>
           </div>
-        </>
-      )}
-    </Dialog>
+        </Modal.Footer>
+      ) : null}
+    </Modal>
   );
 }

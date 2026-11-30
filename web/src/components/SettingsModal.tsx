@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Input as GlisseInput, Modal, Select as GlisseSelect } from "glisse";
 import { api, type McpClientId, type McpClientStatus, type McpSnippetResponse } from "../api";
 import { useI18n, type Lang } from "../i18n";
-import { Button, Dialog, IconButton, Loading, Tabs } from "./ui";
-import { Check, Copy, Refresh, X } from "reicon-react";
+import { Button, Loading, Tabs } from "./ui";
+import { Check, Copy, Refresh } from "reicon-react";
 
 interface SettingsModalProps {
   open: boolean;
@@ -88,8 +89,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     };
   }, [open, tab, selectedClient]);
 
-  if (!open) return null;
-
   const aiManaged = Boolean(aiConnQ.data?.configured || settingsQ.data?.ai);
   const aiStatus = aiConnQ.data?.status;
   const aiManagedDotClass =
@@ -166,18 +165,31 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const clients = mcpClientsQ.data?.clients ?? [];
 
   return (
-    <Dialog labelledBy="settings-modal-title" onDismiss={onClose} width={600}>
-      <div className="flex h-[min(600px,86vh)] flex-col">
-        {/* Header */}
-        <div className="flex shrink-0 flex-col gap-4 px-8 pb-4 pt-8">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="settings-modal-title" className="text-lg font-semibold text-ink">
-              {t.settingsTitle}
-            </h2>
-            <IconButton icon={X} label={t.uiDismiss} onClick={onClose} />
-          </div>
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      size="lg"
+      style={
+        {
+          "--lg-modal-width": "620px",
+          "--lg-modal-height": "min(640px, 86vh)",
+          "--lg-modal-radius": "26px",
+        } as CSSProperties
+      }
+    >
+      <Modal.Header>
+        <Modal.Title>{t.settingsTitle}</Modal.Title>
+        <Modal.Close />
+      </Modal.Header>
+
+      <Modal.Body className="space-y-6">
+        <div className="flex justify-center">
           <Tabs
             variant="segmented"
+            size="sm"
+            ariaLabel={t.settingsTitle}
             value={tab}
             onChange={(next) => {
               setTab(next);
@@ -191,191 +203,199 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           />
         </div>
 
-        {/* Content */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-8 pt-4">
-          {tab === "general" ? (
-            settingsQ.isLoading ? (
-              <Loading label={t.loading} className="py-12" />
-            ) : (
-              <div className="flex flex-col gap-6">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <label className="flex flex-col gap-2 text-sm text-ink-2">
-                    <span>{t.settingsLanguage}</span>
-                    <select
-                      value={lang}
-                      onChange={(e) => setLang(e.target.value as Lang)}
-                      className="field"
-                    >
-                      <option value="zh-CN">中文</option>
-                      <option value="en-US">English</option>
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-2 text-sm text-ink-2">
-                    <span>{t.settingsSensitivity}</span>
-                    <select
-                      value={sensitivity}
-                      onChange={(e) =>
-                        setSensitivity(e.target.value as "conservative" | "standard")
-                      }
-                      className="field"
-                    >
-                      <option value="conservative">{t.settingsSensitivityConservative}</option>
-                      <option value="standard">{t.settingsSensitivityStandard}</option>
-                    </select>
-                  </label>
-                </div>
-
+        {tab === "general" ? (
+          settingsQ.isLoading ? (
+            <Loading label={t.loading} className="py-12" />
+          ) : (
+            <div className="flex flex-col gap-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="flex flex-col gap-2 text-sm text-ink-2">
-                  <span className="flex items-center justify-between gap-2">
-                    <span>{t.settingsModelProfile}</span>
-                    {aiManaged && (
-                      <span className="inline-flex items-center gap-1.5 rounded-chip bg-table px-2 py-0.5 text-xs font-medium text-ink">
-                        <span className={`h-1.5 w-1.5 rounded-full ${aiManagedDotClass}`} />
-                        {aiManagedLabel}
-                      </span>
-                    )}
-                  </span>
-                  <select
-                    value={modelProfile}
-                    disabled={aiManaged}
-                    onChange={(e) =>
-                      setModelProfile(e.target.value as "local" | "balanced" | "best")
-                    }
-                    className="field"
-                  >
-                    <option value="local">{t.settingsProfileLocal}</option>
-                    <option value="balanced">{t.settingsProfileBalanced}</option>
-                    <option value="best">{t.settingsProfileBest}</option>
-                  </select>
+                  <span>{t.settingsLanguage}</span>
+                  <GlisseSelect
+                    size="lg"
+                    aria-label={t.settingsLanguage}
+                    value={lang}
+                    onValueChange={(v) => setLang(v as Lang)}
+                    items={[
+                      { value: "zh-CN", label: "中文" },
+                      { value: "en-US", label: "English" },
+                    ]}
+                    style={{ width: "100%" }}
+                  />
                 </label>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <label className="flex flex-col gap-2 text-sm text-ink-2">
-                    <span>{t.settingsSessionBudget}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.05"
-                      value={sessionBudget}
-                      onChange={(e) => setSessionBudget(e.target.value)}
-                      className="field tabular-nums"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2 text-sm text-ink-2">
-                    <span>{t.settingsMonthlyBudget}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={monthlyBudget}
-                      onChange={(e) => setMonthlyBudget(e.target.value)}
-                      className="field tabular-nums"
-                    />
-                  </label>
-                </div>
+                <label className="flex flex-col gap-2 text-sm text-ink-2">
+                  <span>{t.settingsSensitivity}</span>
+                  <GlisseSelect
+                    size="lg"
+                    aria-label={t.settingsSensitivity}
+                    value={sensitivity}
+                    onValueChange={(v) => setSensitivity(v as "conservative" | "standard")}
+                    items={[
+                      { value: "conservative", label: t.settingsSensitivityConservative },
+                      { value: "standard", label: t.settingsSensitivityStandard },
+                    ]}
+                    style={{ width: "100%" }}
+                  />
+                </label>
+              </div>
 
-                {saveError && <p className="text-sm text-reject-ink">{saveError}</p>}
+              <label className="flex flex-col gap-2 text-sm text-ink-2">
+                <span className="flex items-center justify-between gap-2">
+                  <span>{t.settingsModelProfile}</span>
+                  {aiManaged && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.06] px-2.5 py-0.5 text-xs font-medium text-ink">
+                      <span className={`h-1.5 w-1.5 rounded-full ${aiManagedDotClass}`} />
+                      {aiManagedLabel}
+                    </span>
+                  )}
+                </span>
+                <GlisseSelect
+                  size="lg"
+                  aria-label={t.settingsModelProfile}
+                  value={modelProfile}
+                  disabled={aiManaged}
+                  onValueChange={(v) => setModelProfile(v as "local" | "balanced" | "best")}
+                  items={[
+                    { value: "local", label: t.settingsProfileLocal },
+                    { value: "balanced", label: t.settingsProfileBalanced },
+                    { value: "best", label: t.settingsProfileBest },
+                  ]}
+                  style={{ width: "100%" }}
+                />
+              </label>
 
-                <div className="flex items-center justify-between gap-4 pt-2">
-                  <span className="text-sm text-keep-ink">{saveNotice ?? ""}</span>
+              <div className="grid grid-cols-2 gap-4">
+                <label className="flex flex-col gap-2 text-sm text-ink-2">
+                  <span>{t.settingsSessionBudget}</span>
+                  <GlisseInput
+                    size="lg"
+                    type="number"
+                    min="0"
+                    step="0.05"
+                    value={sessionBudget}
+                    onValueChange={setSessionBudget}
+                    style={{ maxWidth: "none", width: "100%" }}
+                  />
+                </label>
+                <label className="flex flex-col gap-2 text-sm text-ink-2">
+                  <span>{t.settingsMonthlyBudget}</span>
+                  <GlisseInput
+                    size="lg"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={monthlyBudget}
+                    onValueChange={setMonthlyBudget}
+                    style={{ maxWidth: "none", width: "100%" }}
+                  />
+                </label>
+              </div>
+
+              {saveError && <p className="text-sm text-reject-ink">{saveError}</p>}
+            </div>
+          )
+        ) : (
+          <div className="flex flex-col gap-5">
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-xs text-ink-3">{t.mcpScopeHint}</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Refresh}
+                loading={mcpClientsQ.isFetching}
+                onClick={() => void mcpClientsQ.refetch()}
+              >
+                {t.mcpRefreshBtn}
+              </Button>
+            </div>
+
+            {/* Client status list (flat rows, no nested borders) */}
+            {mcpClientsQ.isLoading ? (
+              <Loading label={t.loading} className="py-8" />
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {clients.map((c) => {
+                  const active = selectedClient === c.client_id;
+                  return (
+                    <li key={c.client_id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedClient(c.client_id)}
+                        className={`flex h-11 w-full items-center justify-between gap-4 rounded-xl px-4 text-left text-sm transition-colors ${
+                          active
+                            ? "bg-black/[0.07] font-medium text-ink"
+                            : "text-ink-2 hover:bg-black/[0.04] hover:text-ink"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {t.mcpClientNames[c.client_id] ?? c.client_id}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-2 text-xs text-ink-2">
+                          <span className={`h-2 w-2 rounded-full ${mcpStatusDot(c.status)}`} />
+                          <span>{t.mcpClientStatuses[c.status] ?? c.status}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {/* Selected client's native copy snippet */}
+            {snippetLoading ? (
+              <Loading label={t.loading} className="py-6" />
+            ) : snippetError ? (
+              <p className="text-sm text-reject-ink">{snippetError}</p>
+            ) : snippet ? (
+              <div className="flex flex-col gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-ink">
+                        {t.mcpClientNames[snippet.client_id] ?? snippet.client_id}
+                      </span>
+                      {snippet.restart_required && (
+                        <span className="text-xs text-ink-3">· {t.mcpRestartBadge}</span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-ink-3" title={snippet.config_path}>
+                      {snippet.config_path}
+                    </p>
+                  </div>
                   <Button
                     variant="primary"
-                    disabled={saving}
-                    onClick={() => void handleSaveGeneral()}
+                    size="sm"
+                    icon={copied ? Check : Copy}
+                    onClick={() => void handleCopySnippet()}
                   >
-                    {saving ? t.aiSavingBtn : t.settingsSaveBtn}
+                    {copied ? t.mcpCopiedBtn : t.mcpCopyBtn}
                   </Button>
                 </div>
+
+                <pre className="overflow-x-auto whitespace-pre rounded-[16px] bg-black/[0.04] p-4 font-mono text-xs leading-5 text-ink">
+                  {snippet.snippet}
+                </pre>
               </div>
-            )
-          ) : (
-            <div className="flex flex-col gap-6">
-              <div className="flex items-center justify-between gap-4">
-                <p className="text-xs text-ink-3">{t.mcpScopeHint}</p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Refresh}
-                  disabled={mcpClientsQ.isFetching}
-                  onClick={() => void mcpClientsQ.refetch()}
-                >
-                  {t.mcpRefreshBtn}
-                </Button>
-              </div>
+            ) : null}
+          </div>
+        )}
+      </Modal.Body>
 
-              {/* Client status list (flat rows, no nested borders) */}
-              {mcpClientsQ.isLoading ? (
-                <Loading label={t.loading} className="py-8" />
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {clients.map((c) => {
-                    const active = selectedClient === c.client_id;
-                    return (
-                      <li key={c.client_id}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedClient(c.client_id)}
-                          className={`flex h-11 w-full items-center justify-between gap-4 rounded-btn px-4 text-left text-sm transition-colors ${
-                            active ? "bg-table font-medium text-ink" : "text-ink-2 hover:bg-table/60 hover:text-ink"
-                          }`}
-                        >
-                          <span className="truncate">
-                            {t.mcpClientNames[c.client_id] ?? c.client_id}
-                          </span>
-                          <span className="inline-flex shrink-0 items-center gap-2 text-xs text-ink-2">
-                            <span className={`h-2 w-2 rounded-full ${mcpStatusDot(c.status)}`} />
-                            <span>{t.mcpClientStatuses[c.status] ?? c.status}</span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              {/* Selected client's native copy snippet (flat single-surface layout, zero nested cards) */}
-              {snippetLoading ? (
-                <Loading label={t.loading} className="py-6" />
-              ) : snippetError ? (
-                <p className="text-sm text-reject-ink">{snippetError}</p>
-              ) : snippet ? (
-                <div className="flex flex-col gap-3 pt-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-ink">
-                          {t.mcpClientNames[snippet.client_id] ?? snippet.client_id}
-                        </span>
-                        {snippet.restart_required && (
-                          <span className="text-xs text-ink-3">
-                            · {t.mcpRestartBadge}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-ink-3" title={snippet.config_path}>
-                        {snippet.config_path}
-                      </p>
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      icon={copied ? Check : Copy}
-                      onClick={() => void handleCopySnippet()}
-                    >
-                      {copied ? t.mcpCopiedBtn : t.mcpCopyBtn}
-                    </Button>
-                  </div>
-
-                  <pre className="overflow-x-auto whitespace-pre rounded-btn bg-table p-4 font-mono text-xs leading-5 text-ink">
-                    {snippet.snippet}
-                  </pre>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-      </div>
-    </Dialog>
+      {tab === "general" && !settingsQ.isLoading && (
+        <Modal.Footer>
+          <div className="flex w-full items-center justify-between gap-4">
+            <span className="text-sm text-keep-ink">{saveNotice ?? ""}</span>
+            <Button
+              variant="primary"
+              loading={saving}
+              onClick={() => void handleSaveGeneral()}
+            >
+              {saving ? t.aiSavingBtn : t.settingsSaveBtn}
+            </Button>
+          </div>
+        </Modal.Footer>
+      )}
+    </Modal>
   );
 }

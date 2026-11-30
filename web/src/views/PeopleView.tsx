@@ -1,5 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Checkbox,
+  Glass,
+  Input as GlisseInput,
+  Modal,
+  ScrollArea,
+  Select as GlisseSelect,
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "glisse";
 import {
   api,
   photoFaceCropUrl,
@@ -11,7 +38,6 @@ import {
 } from "../api";
 import {
   Button,
-  Dialog,
   EmptyState,
   Icon,
   Loading,
@@ -23,7 +49,6 @@ import {
 } from "../components/ui";
 import { useI18n } from "../i18n";
 import {
-  Check,
   ChevronDown,
   EyeOff,
   Export,
@@ -59,19 +84,6 @@ function Avatar({ src, label, size = 28 }: { src: string | null; label: string; 
   );
 }
 
-function CheckDot({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] transition-colors ${
-        checked ? "bg-ink text-white" : "shadow-[inset_0_0_0_1.5px_var(--color-ink-3)]"
-      }`}
-    >
-      {checked && <Check size={14} strokeWidth={2} />}
-    </span>
-  );
-}
-
 function FaceChip({
   label,
   tone,
@@ -101,16 +113,16 @@ function FaceChip({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className={`inline-flex h-8 items-center gap-1 rounded-chip pl-3 pr-1 text-sm transition-colors ${
+        className={`inline-flex h-7 items-center gap-1 rounded-full pl-3 pr-2 text-xs transition-colors ${
           tone === "ignored"
             ? "cursor-default text-ink-3 line-through"
             : tone === "named"
-              ? `font-medium text-ink ${open ? "bg-table-2" : "bg-table hover:bg-table-2"}`
-              : `text-ink-2 ${open ? "bg-table-2" : "bg-table hover:bg-table-2 hover:text-ink"}`
+              ? `font-medium text-ink ${open ? "bg-black/[0.1]" : "bg-black/[0.06] hover:bg-black/[0.1]"}`
+              : `text-ink-2 ${open ? "bg-black/[0.1]" : "bg-black/[0.05] hover:bg-black/[0.09] hover:text-ink"}`
         }`}
       >
         <span className="max-w-[10rem] truncate">{label}</span>
-        {tone !== "ignored" && <ChevronDown size={16} strokeWidth={1.5} className="text-ink-3" />}
+        {tone !== "ignored" && <ChevronDown size={14} strokeWidth={1.6} className="text-ink-3" />}
       </button>
       {tone !== "ignored" && (
         <Menu
@@ -229,78 +241,91 @@ function ExportPeopleModal({
   }
 
   return (
-    <Dialog labelledBy="export-title" width={560} onDismiss={busy ? undefined : onClose}>
-      <form onSubmit={(e) => void handleExport(e)} className="flex min-h-0 flex-col p-8 sm:p-12">
-        <h2 id="export-title" className="text-lg font-semibold text-ink" title={t.peopleExportModalDesc}>
-          {t.peopleExportModalTitle}
-        </h2>
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+      dismissible={!busy}
+      size="lg"
+      style={
+        {
+          "--lg-modal-width": "560px",
+          "--lg-modal-radius": "26px",
+        } as CSSProperties
+      }
+    >
+      <Modal.Header>
+        <Modal.Title title={t.peopleExportModalDesc}>{t.peopleExportModalTitle}</Modal.Title>
+        {!busy && <Modal.Close />}
+      </Modal.Header>
 
-        <div className="mt-8 flex gap-2">
-          <input
-            type="text"
-            value={targetDir}
-            onChange={(e) => setTargetDir(e.target.value)}
-            placeholder={t.peopleExportTargetPlaceholder}
-            aria-label={t.peopleExportTargetLabel}
-            className="field min-w-0 flex-1"
-          />
-          <Button variant="secondary" icon={Folder} onClick={() => void handlePickFolder()}>
-            {t.peopleExportPickFolder}
-          </Button>
-        </div>
+      <Modal.Body>
+        <form id="export-people-form" onSubmit={(e) => void handleExport(e)} className="flex flex-col gap-6">
+          <div className="flex gap-2">
+            <GlisseInput
+              size="lg"
+              clearable
+              value={targetDir}
+              onValueChange={setTargetDir}
+              placeholder={t.peopleExportTargetPlaceholder}
+              aria-label={t.peopleExportTargetLabel}
+              style={{ maxWidth: "none", flex: 1 }}
+            />
+            <Button variant="secondary" icon={Folder} onClick={() => void handlePickFolder()}>
+              {t.peopleExportPickFolder}
+            </Button>
+          </div>
 
-        <div
-          role="group"
-          aria-label={t.peopleExportSelectGroups}
-          className="-mx-2 mt-8 max-h-64 overflow-y-auto"
-        >
-          {exportableOptions.map((opt) => {
-            const checked = selectedKeys.includes(opt.key);
-            return (
-              <label
-                key={opt.key}
-                className="flex h-12 cursor-pointer items-center justify-between gap-4 rounded-btn px-2 text-sm hover:bg-table"
-              >
-                <span className="flex min-w-0 items-center gap-4">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleKey(opt.key)}
-                    className="peer sr-only"
-                  />
-                  <CheckDot checked={checked} />
-                  <span className={`truncate ${checked ? "font-medium text-ink" : "text-ink-2"}`}>
-                    {opt.label}
-                  </span>
-                </span>
-                <span className="shrink-0 text-ink-3 tabular-nums">{t.photoCount(opt.count)}</span>
-              </label>
-            );
-          })}
-        </div>
-
-        {error && (
-          <p className="mt-6 text-sm text-mark">
-            {t.errorPrefix}
-            {error}
-          </p>
-        )}
-
-        <div className="mt-8 flex justify-end gap-2" title={t.peopleExportSafety}>
-          <Button variant="ghost" onClick={onClose}>
-            {t.modalCancel}
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            icon={Export}
-            disabled={busy || !targetDir.trim() || selectedKeys.length === 0}
+          <div
+            role="group"
+            aria-label={t.peopleExportSelectGroups}
+            className="-mx-2 max-h-64 overflow-y-auto"
           >
-            {busy ? t.peopleExporting : t.peopleExportConfirm}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+            {exportableOptions.map((opt) => {
+              const checked = selectedKeys.includes(opt.key);
+              return (
+                <label
+                  key={opt.key}
+                  className="flex h-11 cursor-pointer items-center justify-between gap-4 rounded-xl px-3 text-sm transition-colors hover:bg-black/[0.05]"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <Checkbox checked={checked} onCheckedChange={() => toggleKey(opt.key)} />
+                    <span className={`truncate ${checked ? "font-medium text-ink" : "text-ink-2"}`}>
+                      {opt.label}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-ink-3 tabular-nums">{t.photoCount(opt.count)}</span>
+                </label>
+              );
+            })}
+          </div>
+
+          {error && (
+            <p className="text-sm text-mark">
+              {t.errorPrefix}
+              {error}
+            </p>
+          )}
+        </form>
+      </Modal.Body>
+
+      <Modal.Footer title={t.peopleExportSafety}>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          {t.modalCancel}
+        </Button>
+        <Button
+          type="submit"
+          form="export-people-form"
+          variant="primary"
+          icon={Export}
+          loading={busy}
+          disabled={!targetDir.trim() || selectedKeys.length === 0}
+        >
+          {busy ? t.peopleExporting : t.peopleExportConfirm}
+        </Button>
+      </Modal.Footer>
+    </Modal>
   );
 }
 
@@ -753,7 +778,7 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
     const checked = batchSelectedKeys.includes(key);
     const isDropTarget = dropHoverKey === key;
     return (
-      <div
+      <SidebarMenuItem
         key={key}
         draggable={!batchMergeMode && !mutating}
         onDragStart={(e) => handleEntityDragStart(e, ref)}
@@ -763,13 +788,12 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         }}
         onDrop={(e) => handleEntityDrop(e, ref)}
         onDragEnd={handleEntityDragEnd}
-        className={`rounded-btn transition-shadow ${
-          isDropTarget ? "shadow-[inset_0_0_0_2px_var(--color-ink)]" : ""
+        className={`rounded-xl transition-shadow ${
+          isDropTarget ? "shadow-[inset_0_0_0_2px_var(--lg-fill)]" : ""
         } ${draggedKey === key ? "opacity-40" : ""}`}
       >
-        <button
-          type="button"
-          aria-pressed={batchMergeMode ? checked : active}
+        <SidebarMenuButton
+          isActive={batchMergeMode ? checked : active}
           onClick={() => {
             if (batchMergeMode) {
               toggleBatchSelect(key);
@@ -777,46 +801,44 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
             }
             onSelect();
           }}
-          className={`flex h-12 w-full items-center justify-between gap-2 rounded-btn px-2 text-left text-sm transition-colors ${
-            active || checked ? "bg-table text-ink" : "text-ink-2 hover:bg-table hover:text-ink"
-          } ${batchMergeMode ? "" : "cursor-grab active:cursor-grabbing"}`}
+          className={`h-10 ${batchMergeMode ? "" : "cursor-grab active:cursor-grabbing"}`}
         >
-          <span className="flex min-w-0 items-center gap-2">
-            {batchMergeMode && <CheckDot checked={checked} />}
-            <Avatar src={avatar} label={label} />
-            <span className={`truncate ${active || checked ? "font-medium" : ""}`}>
-              {isDropTarget ? t.peopleDropToMerge(label) : label}
+          {batchMergeMode && (
+            <span
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex shrink-0 items-center"
+            >
+              <Checkbox checked={checked} onCheckedChange={() => toggleBatchSelect(key)} />
             </span>
+          )}
+          <Avatar src={avatar} label={label} size={24} />
+          <span className="min-w-0 flex-1 truncate">
+            {isDropTarget ? t.peopleDropToMerge(label) : label}
           </span>
-          <span className="shrink-0 text-ink-3 tabular-nums">{count}</span>
-        </button>
-      </div>
+        </SidebarMenuButton>
+        <SidebarMenuBadge className="tabular-nums">{count}</SidebarMenuBadge>
+      </SidebarMenuItem>
     );
   };
 
   const specialRow = (kind: "group_photo" | "no_face", label: string, count: number) => {
     const active = selection.kind === kind;
     return (
-      <button
-        type="button"
-        aria-pressed={active}
-        onClick={() => {
-          setSelection({ kind });
-          setMergeTarget("");
-          setActiveFaceMenu(null);
-        }}
-        className={`flex h-12 w-full items-center justify-between gap-2 rounded-btn px-2 text-left text-sm transition-colors ${
-          active ? "bg-table font-medium text-ink" : "text-ink-2 hover:bg-table hover:text-ink"
-        }`}
-      >
-        <span className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center">
-            <Icon as={kind === "group_photo" ? Users : Scan} />
-          </span>
-          {label}
-        </span>
-        <span className="text-ink-3 tabular-nums">{count}</span>
-      </button>
+      <SidebarMenuItem key={kind}>
+        <SidebarMenuButton
+          isActive={active}
+          onClick={() => {
+            setSelection({ kind });
+            setMergeTarget("");
+            setActiveFaceMenu(null);
+          }}
+          className="h-10"
+        >
+          <Icon as={kind === "group_photo" ? Users : Scan} />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </SidebarMenuButton>
+        <SidebarMenuBadge className="tabular-nums">{count}</SidebarMenuBadge>
+      </SidebarMenuItem>
     );
   };
 
@@ -837,24 +859,21 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
 
   const renderMergeControl = (source: EntityRef) => (
     <div className="flex items-center gap-2">
-      <select
-        value={mergeTarget}
-        onChange={(e) => setMergeTarget(e.target.value)}
+      <GlisseSelect
+        size="lg"
         aria-label={t.peopleMergePlaceholder}
-        className={`field ${mergeTarget ? "" : "text-ink-2"}`}
-      >
-        <option value="">{t.peopleMergePlaceholder}</option>
-        {mergeOptions(entityKey(source)).map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        value={mergeTarget}
+        onValueChange={setMergeTarget}
+        items={[
+          { value: "", label: t.peopleMergePlaceholder },
+          ...mergeOptions(entityKey(source)),
+        ]}
+      />
       {mergeTarget && (
         <Button
           variant="secondary"
           icon={Link}
-          disabled={mutating}
+          loading={mutating}
           className="fade-enter"
           onClick={() => {
             const targetRef = parseEntityKey(mergeTarget);
@@ -868,31 +887,29 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-6 pb-32 pt-12 sm:px-12">
+    <div className="mx-auto max-w-6xl px-6 pb-32 pt-8 sm:px-12">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-lg font-semibold text-ink">{t.peopleTitle}</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <GlisseSelect
+            size="lg"
             aria-label={t.searchAllSessions}
             value={sessionId}
-            onChange={(e) => {
-              setSessionId(e.target.value);
+            onValueChange={(v) => {
+              setSessionId(v);
               setGroupHeadcountFilter(null);
             }}
-            className={`field ${sessionId ? "font-medium" : "text-ink-2"}`}
-          >
-            <option value="">{t.searchAllSessions}</option>
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            items={[
+              { value: "", label: t.searchAllSessions },
+              ...sessions.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
           <Button
             variant="secondary"
             icon={Scan}
-            disabled={indexing || sessions.length === 0}
+            loading={indexing}
+            disabled={sessions.length === 0}
             onClick={() => void handleIndexPeople()}
           >
             {indexing ? t.peopleIndexing : t.peopleIndexAction}
@@ -908,86 +925,132 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         </div>
       </div>
 
-      <div className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-[248px_1fr]">
-        {/* Sidebar: people, faces waiting for a name, special groups — separated by space only */}
-        <aside className="flex flex-col gap-8 lg:sticky lg:top-24 lg:max-h-[calc(100vh-128px)] lg:self-start lg:overflow-y-auto">
-          {totalMergeableEntities >= 2 && (
-            <div className="flex flex-col gap-2" title={batchMergeMode ? t.peopleBatchMergeHint : t.peopleDragHint}>
-              <Button
-                variant={batchMergeMode ? "secondary" : "ghost"}
-                size="sm"
-                icon={Link}
-                className="self-start"
-                onClick={() => {
-                  setBatchMergeMode((m) => !m);
-                  setBatchSelectedKeys([]);
-                }}
-              >
-                {batchMergeMode ? t.peopleBatchMergeCancel : t.peopleBatchMergeStart}
-              </Button>
-              {batchMergeMode && (
-                <Button
-                  variant="primary"
-                  disabled={mutating || batchSelectedKeys.length < 2}
-                  onClick={() => void handleBatchMergeConfirm()}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[260px_1fr] lg:items-start">
+        {/* Glisse Liquid Glass Sidebar: people, unnamed clusters, special groups */}
+        <div className="lg:sticky lg:top-4 lg:h-[calc(100vh-112px)]">
+          <Sidebar
+            collapsible="none"
+            aria-label={t.peopleTitle}
+            className="h-full w-full"
+            style={
+              {
+                "--lg-sidebar-width": "256px",
+                width: "100%",
+                height: "100%",
+              } as CSSProperties
+            }
+          >
+            {totalMergeableEntities >= 2 && (
+              <SidebarHeader>
+                <div
+                  className="flex flex-col gap-2"
+                  title={batchMergeMode ? t.peopleBatchMergeHint : t.peopleDragHint}
                 >
-                  {t.peopleBatchMergeConfirm(batchSelectedKeys.length)}
-                </Button>
-              )}
-            </div>
-          )}
+                  <Button
+                    variant={batchMergeMode ? "secondary" : "ghost"}
+                    size="sm"
+                    icon={Link}
+                    className="self-start"
+                    onClick={() => {
+                      setBatchMergeMode((m) => !m);
+                      setBatchSelectedKeys([]);
+                    }}
+                  >
+                    {batchMergeMode ? t.peopleBatchMergeCancel : t.peopleBatchMergeStart}
+                  </Button>
+                  {batchMergeMode && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={mutating}
+                      disabled={batchSelectedKeys.length < 2}
+                      onClick={() => void handleBatchMergeConfirm()}
+                    >
+                      {t.peopleBatchMergeConfirm(batchSelectedKeys.length)}
+                    </Button>
+                  )}
+                </div>
+              </SidebarHeader>
+            )}
 
-          {(data?.people.length ?? 0) > 0 && (
-            <div className="flex flex-col" aria-label={t.peopleNamedSection}>
-              {(data?.people ?? []).map((p) =>
-                renderEntityRow(
-                  { kind: "person", id: p.person_id },
-                  p.name,
-                  p.photo_count,
-                  p.cover_photo_id && p.cover_face_idx !== null
-                    ? photoFaceCropUrl(p.cover_photo_id, p.cover_face_idx, 64)
-                    : null,
-                  !batchMergeMode && selection.kind === "person" && selection.personId === p.person_id,
-                  () => {
-                    setSelection({ kind: "person", personId: p.person_id });
-                    setNameInput(p.name);
-                    setMergeTarget("");
-                    setActiveFaceMenu(null);
-                  },
-                ),
-              )}
-            </div>
-          )}
+            <ScrollArea
+              bar={totalMergeableEntities >= 2 ? (batchMergeMode ? 94 : 54) : undefined}
+              className="min-h-0 flex-1"
+            >
+              <SidebarContent>
+                {(data?.people.length ?? 0) > 0 && (
+                  <SidebarGroup>
+                    <SidebarGroupLabel>{t.peopleNamedSection}</SidebarGroupLabel>
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        {(data?.people ?? []).map((p) =>
+                          renderEntityRow(
+                            { kind: "person", id: p.person_id },
+                            p.name,
+                            p.photo_count,
+                            p.cover_photo_id && p.cover_face_idx !== null
+                              ? photoFaceCropUrl(p.cover_photo_id, p.cover_face_idx, 64)
+                              : null,
+                            !batchMergeMode &&
+                              selection.kind === "person" &&
+                              selection.personId === p.person_id,
+                            () => {
+                              setSelection({ kind: "person", personId: p.person_id });
+                              setNameInput(p.name);
+                              setMergeTarget("");
+                              setActiveFaceMenu(null);
+                            },
+                          ),
+                        )}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  </SidebarGroup>
+                )}
 
-          {(data?.unnamed_clusters.length ?? 0) > 0 && (
-            <div className="flex flex-col" aria-label={t.peopleClustersSection}>
-              {(data?.unnamed_clusters ?? []).map((clu, idx) =>
-                renderEntityRow(
-                  { kind: "cluster", id: clu.cluster_id },
-                  t.peopleClusterLabel(idx + 1),
-                  clu.photos.length,
-                  photoFaceCropUrl(clu.cover_photo_id, clu.cover_face_idx, 64),
-                  !batchMergeMode && selection.kind === "cluster" && selection.clusterId === clu.cluster_id,
-                  () => {
-                    setSelection({ kind: "cluster", clusterId: clu.cluster_id });
-                    setNameInput("");
-                    setMergeTarget("");
-                    setActiveFaceMenu(null);
-                  },
-                ),
-              )}
-            </div>
-          )}
+                {(data?.unnamed_clusters.length ?? 0) > 0 && (
+                  <SidebarGroup>
+                    <SidebarGroupLabel>{t.peopleClustersSection}</SidebarGroupLabel>
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        {(data?.unnamed_clusters ?? []).map((clu, idx) =>
+                          renderEntityRow(
+                            { kind: "cluster", id: clu.cluster_id },
+                            t.peopleClusterLabel(idx + 1),
+                            clu.photos.length,
+                            photoFaceCropUrl(clu.cover_photo_id, clu.cover_face_idx, 64),
+                            !batchMergeMode &&
+                              selection.kind === "cluster" &&
+                              selection.clusterId === clu.cluster_id,
+                            () => {
+                              setSelection({ kind: "cluster", clusterId: clu.cluster_id });
+                              setNameInput("");
+                              setMergeTarget("");
+                              setActiveFaceMenu(null);
+                            },
+                          ),
+                        )}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  </SidebarGroup>
+                )}
 
-          <div className="flex flex-col" aria-label={t.peopleSpecialSection}>
-            {specialRow("group_photo", t.peopleGroupPhotos, data?.group_photo_total_count ?? 0)}
-            {specialRow("no_face", t.peopleNoFace, data?.no_face_photos.length ?? 0)}
-          </div>
-        </aside>
+                <SidebarGroup>
+                  <SidebarGroupLabel>{t.peopleSpecialSection}</SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {specialRow("group_photo", t.peopleGroupPhotos, data?.group_photo_total_count ?? 0)}
+                      {specialRow("no_face", t.peopleNoFace, data?.no_face_photos.length ?? 0)}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              </SidebarContent>
+            </ScrollArea>
+          </Sidebar>
+        </div>
 
         {/* Main */}
         <section className="min-w-0">
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-5">
             <div className="flex items-baseline gap-4">
               <h2 className="truncate text-lg font-semibold text-ink">{activeTitle}</h2>
               <span className="shrink-0 text-sm text-ink-3 tabular-nums">
@@ -996,27 +1059,31 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
             </div>
 
             {selection.kind === "group_photo" && (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
                 {availableHeadcounts.length > 0 && (
-                  <Tabs
-                    size="sm"
-                    value={groupHeadcountFilter === null ? "all" : String(groupHeadcountFilter)}
-                    items={[
-                      { id: "all", label: t.peopleHeadcountAll },
-                      ...availableHeadcounts.map((hc) => ({
-                        id: String(hc),
-                        label: hc === "5+" ? t.peopleHeadcountFilterMore : t.peopleHeadcountFilter(hc),
-                      })),
-                    ]}
-                    onChange={(id) => {
-                      if (id === "all") {
-                        setGroupHeadcountFilter(null);
-                        return;
-                      }
-                      const hc: number | "5+" = id === "5+" ? "5+" : Number(id);
-                      setGroupHeadcountFilter(groupHeadcountFilter === hc ? null : hc);
-                    }}
-                  />
+                  <div>
+                    <Tabs
+                      variant="segmented"
+                      size="sm"
+                      ariaLabel={t.peopleGroupPhotos}
+                      value={groupHeadcountFilter === null ? "all" : String(groupHeadcountFilter)}
+                      items={[
+                        { id: "all", label: t.peopleHeadcountAll },
+                        ...availableHeadcounts.map((hc) => ({
+                          id: String(hc),
+                          label: hc === "5+" ? t.peopleHeadcountFilterMore : t.peopleHeadcountFilter(hc),
+                        })),
+                      ]}
+                      onChange={(id) => {
+                        if (id === "all") {
+                          setGroupHeadcountFilter(null);
+                          return;
+                        }
+                        const hc: number | "5+" = id === "5+" ? "5+" : Number(id);
+                        setGroupHeadcountFilter(groupHeadcountFilter === hc ? null : hc);
+                      }}
+                    />
+                  </div>
                 )}
                 {(data?.people.length ?? 0) > 0 && (
                   <Tabs
@@ -1048,15 +1115,15 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
                   onSubmit={(e) => void handleNameCluster(selectedCluster.cluster_id, e)}
                   className="flex items-center gap-2"
                 >
-                  <input
-                    type="text"
+                  <GlisseInput
+                    size="lg"
                     value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
+                    onValueChange={setNameInput}
                     placeholder={t.peopleNamePlaceholder}
                     aria-label={t.peopleNameAction}
-                    className="field w-64"
+                    style={{ width: 240 }}
                   />
-                  <Button type="submit" variant="primary" disabled={mutating || !nameInput.trim()}>
+                  <Button type="submit" variant="primary" loading={mutating} disabled={!nameInput.trim()}>
                     {t.peopleNameAction}
                   </Button>
                 </form>
@@ -1078,16 +1145,16 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
                   onSubmit={(e) => void handleRenamePerson(selectedPerson.person_id, e)}
                   className="flex items-center gap-2"
                 >
-                  <input
-                    type="text"
+                  <GlisseInput
+                    size="lg"
                     value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
+                    onValueChange={setNameInput}
                     placeholder={t.peopleNamePlaceholder}
                     aria-label={t.peopleRenameAction}
-                    className="field w-56"
+                    style={{ width: 220 }}
                   />
                   {nameInput.trim() && nameInput.trim() !== selectedPerson.name && (
-                    <Button type="submit" variant="secondary" disabled={mutating} className="fade-enter">
+                    <Button type="submit" variant="secondary" loading={mutating} className="fade-enter">
                       {t.peopleRenameAction}
                     </Button>
                   )}
@@ -1170,17 +1237,22 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
                         src={photoImageUrl(item.photo_id, "grid")}
                         alt={item.stem}
                         loading="lazy"
+                        data-glisse-backdrop=""
                         className="h-full w-full object-cover"
                       />
                       {item.valid_face_count >= 2 && (
-                        <span className="absolute left-2 top-2 rounded-chip bg-paper/90 px-2 py-1 text-xs font-medium text-ink tabular-nums">
+                        <Glass
+                          variant="regular"
+                          style={{ borderRadius: 999 }}
+                          className="absolute left-2 top-2 px-2.5 py-1 text-xs font-medium text-ink tabular-nums"
+                        >
                           {t.peopleHeadcountBadge(item.valid_face_count)}
-                        </span>
+                        </Glass>
                       )}
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="reveal absolute right-2 top-2 bg-paper/90"
+                        className="reveal absolute right-2 top-2"
                         onClick={() => onOpenReview(item.session_id)}
                       >
                         {t.searchOpenSession}

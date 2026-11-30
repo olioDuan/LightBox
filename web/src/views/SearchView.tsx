@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Glass, SearchField, Select as GlisseSelect } from "glisse";
 import { api, photoImageUrl, type SearchMatchItem, type SearchStrictness } from "../api";
 import { Button, EmptyState, Icon, IconButton, Loading, Notice, NoticeDock, Tabs } from "../components/ui";
 import { useI18n } from "../i18n";
-import { ArrowLeft, Camera, ChevronDown, Location, Search, X } from "reicon-react";
+import { ArrowLeft, Camera, ChevronDown, Location } from "reicon-react";
 
 interface SearchViewProps {
   onOpenReview: (sessionId: string) => void;
@@ -43,29 +44,38 @@ function PhotoSearchCard({
             src={photoImageUrl(item.photo_id, "grid")}
             alt={item.stem}
             loading="lazy"
+            data-glisse-backdrop=""
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           />
         </button>
 
         <div className="reveal pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2">
           {item.scene_label ? (
-            <span className="rounded-chip bg-paper/90 px-2 py-1 text-xs font-medium text-ink">
+            <Glass
+              variant="regular"
+              style={{ borderRadius: 999 }}
+              className="px-2.5 py-1 text-xs font-medium text-ink"
+            >
               {item.scene_label}
-            </span>
+            </Glass>
           ) : (
             <span />
           )}
           {showScore && (
-            <span className="rounded-chip bg-paper/90 px-2 py-1 text-xs font-medium text-ink tabular-nums">
+            <Glass
+              variant="regular"
+              style={{ borderRadius: 999 }}
+              className="px-2.5 py-1 text-xs font-medium text-ink tabular-nums"
+            >
               {item.score.toFixed(3)}
-            </span>
+            </Glass>
           )}
         </div>
 
         <Button
           size="sm"
           variant="secondary"
-          className="reveal absolute bottom-2 left-2 max-w-[calc(100%-16px)] bg-paper/95 shadow-[0_1px_4px_rgba(24,24,24,0.18)] hover:bg-paper"
+          className="reveal absolute bottom-2 left-2 max-w-[calc(100%-16px)]"
           onClick={() => onFindSimilar(item.photo_id)}
         >
           <span className="truncate">{t.searchFindSimilar}</span>
@@ -285,108 +295,93 @@ export function SearchView({ onOpenReview }: SearchViewProps) {
         : null);
 
   return (
-    <div className="mx-auto max-w-6xl px-6 pb-32 pt-12 sm:px-12">
-      {/* Search field is the page */}
-      <form onSubmit={handleSubmit} className="relative">
-        <Search
-          size={20}
-          strokeWidth={1.5}
-          className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink-2"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
+    <div className="mx-auto max-w-6xl px-6 pb-32 pt-8 sm:px-12">
+      {/* Hero Liquid Glass search field */}
+      <form onSubmit={handleSubmit} className="flex items-center gap-2">
+        <SearchField
+          size="lg"
           value={draftQuery}
-          onChange={(e) => setDraftQuery(e.target.value)}
+          onValueChange={(next) => {
+            setDraftQuery(next);
+            if (next === "" && (submittedQuery || similarAnchorId !== null)) {
+              handleClearQuery();
+            }
+          }}
           placeholder={t.searchPlaceholder}
           aria-label={t.searchAction}
-          className="field h-16 w-full rounded-panel pl-14 pr-40 text-base [&::-webkit-search-cancel-button]:hidden"
+          style={{ maxWidth: "none", flex: 1 }}
         />
-        <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
-          {(draftQuery || submittedQuery) && (
-            <IconButton icon={X} label={t.searchClear} onClick={handleClearQuery} />
-          )}
-          <Button type="submit" variant="primary" size="lg" className="h-12 rounded-[14px]">
-            {t.searchAction}
-          </Button>
-        </div>
+        <Button type="submit" variant="primary" size="lg">
+          {t.searchAction}
+        </Button>
       </form>
 
       {/* Filters */}
-      <div className="mt-6 flex flex-wrap items-center gap-2">
-        <select
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <GlisseSelect
+          size="md"
           aria-label={t.searchAllSessions}
           value={sessionId}
-          onChange={(e) => {
-            setSessionId(e.target.value);
+          onValueChange={(v) => {
+            setSessionId(v);
             setShowWeak(false);
           }}
-          className={`field h-10 ${sessionId ? "font-medium" : "text-ink-2"}`}
-        >
-          <option value="">{t.searchAllSessions}</option>
-          {sessions.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+          items={[
+            { value: "", label: t.searchAllSessions },
+            ...sessions.map((s) => ({ value: s.id, label: s.name })),
+          ]}
+        />
 
         {locations.length > 0 && (
-          <select
+          <GlisseSelect
+            size="md"
             aria-label={t.searchAllLocations}
             value={location}
-            onChange={(e) => {
-              setLocation(e.target.value);
+            onValueChange={(v) => {
+              setLocation(v);
               setIgnoreLocation(false);
               setShowWeak(false);
             }}
-            className={`field h-10 ${location ? "font-medium" : "text-ink-2"}`}
-          >
-            <option value="">{t.searchAllLocations}</option>
-            {locations.map((loc) => (
-              <option key={loc.key} value={loc.key}>
-                {loc.label}
-              </option>
-            ))}
-          </select>
+            items={[
+              { value: "", label: t.searchAllLocations },
+              ...locations.map((loc) => ({ value: loc.key, label: loc.label })),
+            ]}
+          />
         )}
 
-        <select
+        <GlisseSelect
+          size="md"
           aria-label={t.searchAllCameras}
           value={camera}
-          onChange={(e) => setCamera(e.target.value)}
-          className={`field h-10 ${camera ? "font-medium" : "text-ink-2"}`}
-        >
-          <option value="">{t.searchAllCameras}</option>
-          {cameras.map((cam) => (
-            <option key={cam} value={cam}>
-              {cam}
-            </option>
-          ))}
-        </select>
+          onValueChange={setCamera}
+          items={[
+            { value: "", label: t.searchAllCameras },
+            ...cameras.map((cam) => ({ value: cam, label: cam })),
+          ]}
+        />
 
-        <select
+        <GlisseSelect
+          size="md"
           aria-label={t.searchAllLights}
           value={lightBucket}
-          onChange={(e) => setLightBucket(e.target.value)}
-          className={`field h-10 ${lightBucket ? "font-medium" : "text-ink-2"}`}
-        >
-          <option value="">{t.searchAllLights}</option>
-          {Object.entries(t.searchLightLabels).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onValueChange={setLightBucket}
+          items={[
+            { value: "", label: t.searchAllLights },
+            ...Object.entries(t.searchLightLabels).map(([key, label]) => ({
+              value: key,
+              label,
+            })),
+          ]}
+        />
 
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-1.5">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
             aria-label={t.searchDateFrom}
             title={t.searchDateFrom}
-            className={`field h-10 ${dateFrom ? "" : "text-ink-2"}`}
+            className={`field h-8 rounded-full bg-black/[0.05] px-3 text-[13px] ${dateFrom ? "font-medium" : "text-ink-2"}`}
           />
           <span className="text-ink-3" aria-hidden="true">
             –
@@ -397,13 +392,15 @@ export function SearchView({ onOpenReview }: SearchViewProps) {
             onChange={(e) => setDateTo(e.target.value)}
             aria-label={t.searchDateTo}
             title={t.searchDateTo}
-            className={`field h-10 ${dateTo ? "" : "text-ink-2"}`}
+            className={`field h-8 rounded-full bg-black/[0.05] px-3 text-[13px] ${dateTo ? "font-medium" : "text-ink-2"}`}
           />
         </span>
 
         <div className="flex items-center" title={t.searchStrictnessLabel}>
           <Tabs
+            variant="segmented"
             size="sm"
+            ariaLabel={t.searchStrictnessLabel}
             value={strictness}
             items={[
               { id: "strict", label: t.searchStrictnessStrict },
@@ -472,12 +469,15 @@ export function SearchView({ onOpenReview }: SearchViewProps) {
             <div className="flex min-w-0 items-center gap-4">
               <IconButton
                 icon={ArrowLeft}
+                variant="secondary"
+                size="sm"
                 label={t.searchBackToResults}
                 onClick={() => setSimilarAnchorId(null)}
               />
               <img
                 src={photoImageUrl(similarAnchorId, "grid")}
                 alt=""
+                data-glisse-backdrop=""
                 className="h-16 w-24 shrink-0 rounded-chip bg-table object-cover"
               />
               <div className="min-w-0">
@@ -547,7 +547,7 @@ export function SearchView({ onOpenReview }: SearchViewProps) {
                       variant="secondary"
                       size="sm"
                       icon={Camera}
-                      disabled={indexing}
+                      loading={indexing}
                       onClick={() => void handleBuildIndex()}
                     >
                       {indexing ? t.searchBuildingIndex : t.searchBuildIndex}

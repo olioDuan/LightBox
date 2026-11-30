@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  Button as GlisseButton,
+  Glass,
+  ScrollArea,
+  SegmentedControl,
+  Toolbar,
+} from "glisse";
 import { api } from "./api";
 import { AgentDrawer } from "./components/AgentDrawer";
 import { SettingsModal } from "./components/SettingsModal";
-import { Button, IconButton, Loading, Notice, NoticeDock, Tabs, type TabItem } from "./components/ui";
+import { Button, Loading, Notice, NoticeDock } from "./components/ui";
 import { waitForDesktopBridge } from "./desktop";
 import { Settings, Sparkles } from "reicon-react";
 import { getMessages, I18nContext, type Lang } from "./i18n";
@@ -11,6 +18,7 @@ import { PeopleView } from "./views/PeopleView";
 import { ReviewView } from "./views/ReviewView";
 import { SearchView } from "./views/SearchView";
 import { SessionsView } from "./views/SessionsView";
+import { installSmoothWheelScroll } from "./smoothScroll";
 
 type InsightsTab = "digest" | "trash" | "traces" | "memory";
 
@@ -61,6 +69,9 @@ export function App() {
   const [reconnecting, setReconnecting] = useState(false);
   const [closeBlockedNotice, setCloseBlockedNotice] = useState(false);
   const healthFailuresRef = useRef(0);
+
+  // Smooth mouse-wheel inertia scrolling across ScrollAreas and Modals
+  useEffect(() => installSmoothWheelScroll(), []);
 
   // Global ⌘K / Ctrl+K shortcut to toggle the built-in Agent side drawer
   useEffect(() => {
@@ -219,36 +230,85 @@ export function App() {
     }
   }
 
-  const navItems: TabItem<"sessions" | "search" | "people" | "insights">[] = [
-    { id: "sessions", label: t.navSessions },
-    { id: "search", label: t.navSearch },
-    { id: "people", label: t.navPeople },
-    { id: "insights", label: t.navRestore },
+  const navItems: Array<{ value: "sessions" | "search" | "people" | "insights"; label: string }> = [
+    { value: "sessions", label: t.navSessions },
+    { value: "search", label: t.navSearch },
+    { value: "people", label: t.navPeople },
+    { value: "insights", label: t.navRestore },
   ];
   const navValue = route.name === "review" ? "sessions" : route.name;
 
+  const isReviewStage = authState === "authed" && route.name === "review";
+
+  const pageBody =
+    authState === "checking" ? (
+      <Loading label={t.loading} className="h-[calc(100vh-64px)]" />
+    ) : authState === "needs_confirm" ? (
+      <div className="mx-auto flex min-h-[calc(100vh-64px)] max-w-sm flex-col items-center justify-center gap-8 px-6 pb-16 text-center">
+        <h1 className="text-lg font-semibold text-ink">{t.authPromptTitle}</h1>
+        {authError && <p className="text-sm text-mark">{authError}</p>}
+        <Button variant="primary" size="lg" onClick={() => void handleConfirmLocal()}>
+          {t.authPromptAction}
+        </Button>
+      </div>
+    ) : route.name === "review" ? (
+      <ReviewView
+        sessionId={route.sessionId}
+        onBack={() => navigate("/")}
+        onGoInsights={() => navigate("/insights?tab=trash")}
+        onOpenAgent={() => setAgentOpen(true)}
+      />
+    ) : route.name === "search" ? (
+      <SearchView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
+    ) : route.name === "people" ? (
+      <PeopleView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
+    ) : route.name === "insights" ? (
+      <InsightsView
+        activeTab={route.tab}
+        onChangeTab={(tab) =>
+          navigate(tab === "digest" ? "/insights" : `/insights?tab=${tab}`)
+        }
+      />
+    ) : (
+      <SessionsView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
+    );
+
   return (
     <I18nContext.Provider value={i18nValue}>
-      <div className="min-h-screen bg-paper text-ink">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 bg-paper px-4 sm:px-8">
-          <div className="flex min-w-0 items-center gap-4 md:gap-8">
-            <button
-              type="button"
-              onClick={() => navigate("/")}
-              aria-label={t.appName}
-              className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink"
+      <div className="relative flex h-screen flex-col overflow-hidden bg-paper text-ink">
+        {/* Floating macOS Liquid Glass top toolbar */}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-6">
+          <div className="pointer-events-auto flex min-w-0 items-center justify-self-start">
+            <Glass
+              interactive
+              style={{ borderRadius: 999 }}
+              className="inline-flex h-10 items-center px-3.5"
             >
-              <span aria-hidden="true" className="h-4 w-4 rounded-[5px] border-[1.5px] border-ink" />
-              <span className="hidden sm:inline">{t.appName}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                aria-label={t.appName}
+                className="flex items-center gap-2 text-base font-semibold tracking-tight text-ink focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-4 rounded-[5px] border-[1.75px] border-ink"
+                />
+                <span className="hidden sm:inline">{t.appName}</span>
+              </button>
+            </Glass>
+          </div>
+
+          <div className="pointer-events-auto flex min-w-0 justify-self-center">
             {authState === "authed" && (
-              <nav className="scrollbar-none -mx-1 min-w-0 overflow-x-auto px-1">
-                <Tabs
+              <nav aria-label={t.appName} className="scrollbar-none max-w-[calc(100vw-210px)] overflow-x-auto">
+                <SegmentedControl
+                  aria-label={t.appName}
+                  size="lg"
                   items={navItems}
                   value={navValue}
-                  size="sm"
-                  wrap={false}
-                  onChange={(id) =>
+                  style={{ "--lg-tab-width": "92px" } as CSSProperties}
+                  onValueChange={(id) =>
                     navigate(id === "sessions" ? "/" : id === "insights" ? "/insights" : `/${id}`)
                   }
                 />
@@ -256,69 +316,56 @@ export function App() {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            {authState === "authed" && (
-              <>
-                <Button
-                  variant={agentOpen ? "primary" : "ghost"}
-                  size="sm"
-                  icon={Sparkles}
-                  aria-pressed={agentOpen}
-                  aria-keyshortcuts="Meta+K Control+K"
-                  title={`${t.navAgentBtn} ⌘K`}
-                  onClick={() => setAgentOpen((prev) => !prev)}
-                >
-                  <span className="hidden md:inline">{t.navAgentBtn}</span>
-                </Button>
-                <IconButton
-                  icon={Settings}
-                  label={t.settingsBtnLabel}
-                  size="sm"
-                  variant={settingsOpen ? "secondary" : "ghost"}
-                  onClick={() => setSettingsOpen(true)}
-                />
-              </>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setLang(lang === "zh-CN" ? "en-US" : "zh-CN")}
-            >
-              {lang === "zh-CN" ? "EN" : "中文"}
-            </Button>
+          <div className="pointer-events-auto flex shrink-0 items-center justify-self-end">
+            <Toolbar
+              aria-label="Actions"
+              items={[
+                ...(authState === "authed"
+                  ? [
+                      <GlisseButton
+                        key="agent"
+                        variant={agentOpen ? "filled" : "glass"}
+                        size="lg"
+                        icon={<Sparkles strokeWidth={1.6} aria-hidden="true" />}
+                        aria-pressed={agentOpen}
+                        aria-keyshortcuts="Meta+K Control+K"
+                        title={`${t.navAgentBtn} ⌘K`}
+                        onClick={() => setAgentOpen((prev) => !prev)}
+                      >
+                        <span className="hidden md:inline">{t.navAgentBtn}</span>
+                      </GlisseButton>,
+                      [
+                        {
+                          label: t.settingsBtnLabel,
+                          icon: <Settings strokeWidth={1.6} aria-hidden="true" />,
+                          pressed: settingsOpen,
+                          onSelect: () => setSettingsOpen(true),
+                        },
+                        {
+                          label: lang === "zh-CN" ? "EN" : "中文",
+                          onSelect: () => setLang(lang === "zh-CN" ? "en-US" : "zh-CN"),
+                        },
+                      ],
+                    ]
+                  : [
+                      [
+                        {
+                          label: lang === "zh-CN" ? "EN" : "中文",
+                          onSelect: () => setLang(lang === "zh-CN" ? "en-US" : "zh-CN"),
+                        },
+                      ],
+                    ]),
+              ]}
+            />
           </div>
         </header>
 
-        {authState === "checking" ? (
-          <Loading label={t.loading} className="h-[calc(100vh-64px)]" />
-        ) : authState === "needs_confirm" ? (
-          <div className="mx-auto flex min-h-[calc(100vh-64px)] max-w-sm flex-col items-center justify-center gap-8 px-6 pb-16 text-center">
-            <h1 className="text-lg font-semibold text-ink">{t.authPromptTitle}</h1>
-            {authError && <p className="text-sm text-mark">{authError}</p>}
-            <Button variant="primary" size="lg" onClick={() => void handleConfirmLocal()}>
-              {t.authPromptAction}
-            </Button>
-          </div>
-        ) : route.name === "review" ? (
-          <ReviewView
-            sessionId={route.sessionId}
-            onBack={() => navigate("/")}
-            onGoInsights={() => navigate("/insights?tab=trash")}
-            onOpenAgent={() => setAgentOpen(true)}
-          />
-        ) : route.name === "search" ? (
-          <SearchView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
-        ) : route.name === "people" ? (
-          <PeopleView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
-        ) : route.name === "insights" ? (
-          <InsightsView
-            activeTab={route.tab}
-            onChangeTab={(tab) =>
-              navigate(tab === "digest" ? "/insights" : `/insights?tab=${tab}`)
-            }
-          />
+        {isReviewStage ? (
+          <main className="min-h-0 flex-1 overflow-hidden pt-16">{pageBody}</main>
         ) : (
-          <SessionsView onOpenReview={(id) => navigate(`/sessions/${encodeURIComponent(id)}/review`)} />
+          <ScrollArea bar={64} className="min-h-0 flex-1">
+            {pageBody}
+          </ScrollArea>
         )}
 
         {authState === "authed" && (

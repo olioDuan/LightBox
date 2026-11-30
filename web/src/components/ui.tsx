@@ -12,6 +12,14 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  Button as GlisseButton,
+  Dialog as GlisseDialog,
+  Glass,
+  Progress as GlisseProgress,
+  SegmentedControl,
+  Spinner,
+} from "glisse";
 import type { IconProps } from "reicon-react";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -41,48 +49,93 @@ export function Icon({
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Button
+ * Button — primary / mark / secondary use Glisse Liquid Glass; ghost / quiet
+ * stay borderless so crowded rows keep clear visual hierarchy.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 type ButtonVariant = "primary" | "mark" | "secondary" | "ghost" | "quiet";
 type ButtonSize = "sm" | "md" | "lg";
 
-const VARIANT_CLASS: Record<ButtonVariant, string> = {
-  primary: "bg-ink text-white hover:bg-black active:bg-[#2b2b2b]",
-  mark: "bg-reject text-white hover:bg-reject-ink active:bg-[#9a2c23]",
-  secondary: "bg-table text-ink hover:bg-table-2",
-  ghost: "text-ink-2 hover:bg-table hover:text-ink",
+const GHOST_VARIANT_CLASS: Record<"ghost" | "quiet", string> = {
+  ghost: "text-ink-2 hover:bg-black/[0.05] hover:text-ink active:bg-black/[0.08]",
   quiet: "text-ink-2 hover:text-ink",
 };
 
-const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "h-8 gap-1 rounded-chip px-3 text-sm",
-  md: "h-10 gap-2 rounded-btn px-4 text-sm",
-  lg: "h-12 gap-2 rounded-btn px-6 text-base",
+const GHOST_SIZE_CLASS: Record<ButtonSize, string> = {
+  sm: "h-8 gap-1.5 rounded-full px-3 text-sm",
+  md: "h-10 gap-2 rounded-full px-4 text-sm",
+  lg: "h-10 gap-2 rounded-full px-5 text-sm",
 };
+
+function toGlisseSize(size: ButtonSize): "sm" | "md" | "lg" {
+  if (size === "sm") return "md";
+  return "lg";
+}
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: ReiconGlyph;
   iconRight?: ReiconGlyph;
+  loading?: boolean;
+  tint?: string;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", icon, iconRight, className = "", children, type, ...rest },
+  {
+    variant = "secondary",
+    size = "md",
+    icon: Glyph,
+    iconRight: GlyphRight,
+    loading = false,
+    tint,
+    className = "",
+    children,
+    type,
+    ...rest
+  },
   ref,
 ) {
+  if (variant === "ghost" || variant === "quiet") {
+    return (
+      <button
+        ref={ref}
+        type={type ?? "button"}
+        disabled={rest.disabled || loading}
+        className={`inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-medium tabular-nums transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40 ${GHOST_VARIANT_CLASS[variant]} ${GHOST_SIZE_CLASS[size]} ${className}`}
+        {...rest}
+      >
+        {loading ? (
+          <Spinner size="sm" aria-hidden="true" />
+        ) : (
+          Glyph && <Glyph size={17} strokeWidth={1.6} aria-hidden="true" className="shrink-0" />
+        )}
+        {children}
+        {GlyphRight && (
+          <GlyphRight size={16} strokeWidth={1.6} aria-hidden="true" className="shrink-0" />
+        )}
+      </button>
+    );
+  }
+
   return (
-    <button
+    <GlisseButton
       ref={ref}
       type={type ?? "button"}
-      className={`inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-medium tabular-nums transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40 ${VARIANT_CLASS[variant]} ${SIZE_CLASS[size]} ${icon && size !== "sm" ? "pl-3" : ""} ${className}`}
+      variant={variant === "primary" ? "filled" : "glass"}
+      destructive={variant === "mark"}
+      tint={tint}
+      loading={loading}
+      size={toGlisseSize(size)}
+      icon={Glyph ? <Glyph strokeWidth={1.6} aria-hidden="true" /> : undefined}
+      className={`shrink-0 whitespace-nowrap font-medium tabular-nums ${className}`}
       {...rest}
     >
-      {icon && <Icon as={icon} className={size === "sm" ? "-ml-1" : ""} />}
       {children}
-      {iconRight && <Icon as={iconRight} className="-mr-1" />}
-    </button>
+      {GlyphRight && (
+        <GlyphRight size={16} strokeWidth={1.6} aria-hidden="true" className="-mr-1 shrink-0" />
+      )}
+    </GlisseButton>
   );
 });
 
@@ -92,30 +145,43 @@ export const IconButton = forwardRef<
     icon: ReiconGlyph;
     label: string;
     size?: "sm" | "md";
-    variant?: "ghost" | "secondary" | "primary";
+    variant?: "ghost" | "secondary" | "primary" | "glass";
+    loading?: boolean;
   }
 >(function IconButton(
-  { icon, label, size = "md", variant = "ghost", className = "", type, ...rest },
+  { icon: Glyph, label, size = "md", variant = "ghost", loading = false, className = "", type, ...rest },
   ref,
 ) {
-  const dims = size === "sm" ? "h-8 w-8 rounded-chip" : "h-10 w-10 rounded-btn";
-  const tone =
-    variant === "primary"
-      ? "bg-ink text-white hover:bg-black"
-      : variant === "secondary"
-        ? "bg-table text-ink hover:bg-table-2"
-        : "text-ink-2 hover:bg-table hover:text-ink";
+  if (variant === "ghost") {
+    const dims = size === "sm" ? "h-8 w-8 rounded-full" : "h-10 w-10 rounded-full";
+    return (
+      <button
+        ref={ref}
+        type={type ?? "button"}
+        aria-label={label}
+        title={label}
+        disabled={rest.disabled || loading}
+        className={`inline-flex shrink-0 items-center justify-center text-ink-2 transition-colors duration-150 hover:bg-black/[0.05] hover:text-ink active:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-30 ${dims} ${className}`}
+        {...rest}
+      >
+        {loading ? <Spinner size="sm" aria-hidden="true" /> : <Glyph size={18} strokeWidth={1.6} />}
+      </button>
+    );
+  }
+
   return (
-    <button
+    <GlisseButton
       ref={ref}
       type={type ?? "button"}
       aria-label={label}
       title={label}
-      className={`inline-flex shrink-0 items-center justify-center transition-colors duration-150 disabled:pointer-events-none disabled:opacity-30 ${dims} ${tone} ${className}`}
+      variant={variant === "primary" ? "filled" : "glass"}
+      size={size === "sm" ? "md" : "lg"}
+      loading={loading}
+      icon={<Glyph strokeWidth={1.6} aria-hidden="true" />}
+      className={`shrink-0 ${className}`}
       {...rest}
-    >
-      <Icon as={icon} />
-    </button>
+    />
   );
 });
 
@@ -141,6 +207,17 @@ export interface TabItem<T extends string> {
   verdict?: Verdict;
 }
 
+function estimateSegmentLabelPx(label: ReactNode): number {
+  if (typeof label !== "string" && typeof label !== "number") return 64;
+  const text = String(label);
+  let px = 0;
+  for (const ch of text) {
+    // CJK / full-width glyphs take ~14px; Latin/digits/punctuation ~8px
+    px += /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/.test(ch) ? 14 : 8.2;
+  }
+  return px;
+}
+
 export function Tabs<T extends string>({
   items,
   value,
@@ -149,23 +226,76 @@ export function Tabs<T extends string>({
   wrap = true,
   variant = "plain",
   className = "",
+  ariaLabel,
+  tabWidth,
 }: {
   items: TabItem<T>[];
   value: T;
   onChange: (id: T) => void;
   size?: "sm" | "md";
   wrap?: boolean;
-  /** "segmented" sits the tabs in a table-gray tray with a white active pill. */
+  /** "segmented" renders Glisse's Liquid Glass SegmentedControl with lens-lift selection. */
   variant?: "plain" | "segmented";
   className?: string;
+  ariaLabel?: string;
+  /** Optional explicit per-segment width (px) for Glisse SegmentedControl. */
+  tabWidth?: number;
 }) {
-  const segmented = variant === "segmented";
+  if (variant === "segmented") {
+    const computedTabWidth =
+      tabWidth ??
+      Math.max(
+        84,
+        ...items.map((item) => {
+          const textPx = estimateSegmentLabelPx(item.label);
+          const dotPx = item.verdict ? 16 : 0;
+          const countPx =
+            item.count !== undefined ? String(item.count).length * 8 + 10 : 0;
+          return Math.ceil(textPx + dotPx + countPx + 32);
+        }),
+      );
+
+    return (
+      <SegmentedControl
+        aria-label={ariaLabel ?? "Options"}
+        size={size === "sm" ? "md" : "lg"}
+        value={value}
+        onValueChange={(next) => onChange(next as T)}
+        className={className}
+        style={{ "--lg-tab-width": `${computedTabWidth}px` } as CSSProperties}
+        items={items.map((item) => {
+          const active = item.id === value;
+          return {
+            value: item.id,
+            label: (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                {item.verdict && <StatusDot verdict={item.verdict} className="-mx-1.5" />}
+                <span>{item.label}</span>
+                {item.count !== undefined && (
+                  <span
+                    className={`text-xs font-normal ${
+                      item.attention
+                        ? "font-semibold text-reject"
+                        : active
+                          ? "text-ink-2"
+                          : "text-ink-3"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </span>
+            ),
+          };
+        })}
+      />
+    );
+  }
+
   return (
     <div
       role="tablist"
-      className={`flex items-center gap-1 ${wrap ? "flex-wrap" : "flex-nowrap"} ${
-        segmented ? "rounded-[14px] bg-table p-1" : ""
-      } ${className}`}
+      className={`flex items-center gap-1 ${wrap ? "flex-wrap" : "flex-nowrap"} ${className}`}
     >
       {items.map((item) => {
         const active = item.id === value;
@@ -176,16 +306,10 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center gap-2 whitespace-nowrap font-medium tabular-nums transition-[background-color,color,box-shadow] duration-150 ${
-              segmented
-                ? `h-8 rounded-[10px] px-3 text-sm focus-visible:outline-offset-0 ${
-                    active
-                      ? "bg-paper text-ink shadow-[0_1px_2px_rgba(24,24,24,0.08),0_0_0_0.5px_rgba(24,24,24,0.06)]"
-                      : "text-ink-2 hover:bg-table-2 hover:text-ink"
-                  }`
-                : size === "sm"
-                  ? `h-8 rounded-chip px-3 text-sm ${active ? "bg-table text-ink" : "text-ink-2 hover:text-ink"}`
-                  : `h-10 rounded-btn px-4 text-sm ${active ? "bg-table text-ink" : "text-ink-2 hover:text-ink"}`
+            className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full font-medium tabular-nums transition-colors duration-150 ${
+              size === "sm"
+                ? `h-8 px-3 text-sm ${active ? "bg-black/[0.07] text-ink" : "text-ink-2 hover:bg-black/[0.04] hover:text-ink"}`
+                : `h-9 px-4 text-sm ${active ? "bg-black/[0.07] text-ink" : "text-ink-2 hover:bg-black/[0.04] hover:text-ink"}`
             }`}
           >
             {item.verdict && <StatusDot verdict={item.verdict} className="-mx-2" />}
@@ -258,7 +382,7 @@ export function StatusDot({ verdict, className = "" }: { verdict: Verdict; class
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Progress line
+ * Progress line — Glisse macOS progress bar with semantic tone mapping
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export function ProgressLine({
@@ -266,35 +390,43 @@ export function ProgressLine({
   className = "",
   tone = "ink",
   indeterminate = false,
+  width,
 }: {
   value?: number;
   className?: string;
   tone?: "ink" | "mark" | "keep" | "unsure";
   indeterminate?: boolean;
+  /** Explicit width (overrides Glisse's unlayered `width: 100%`). */
+  width?: number | string;
 }) {
   const pct = Math.max(0, Math.min(100, value ?? 0));
+  const fillColor =
+    tone === "mark"
+      ? "var(--color-reject)"
+      : tone === "keep"
+        ? "var(--color-keep)"
+        : tone === "unsure"
+          ? "var(--color-unsure)"
+          : undefined;
   return (
-    <div
-      role="progressbar"
-      aria-valuenow={indeterminate ? undefined : Math.round(pct)}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      className={`h-1 overflow-hidden rounded-full bg-table-2 ${indeterminate ? "progress-indeterminate" : ""} ${className}`}
-    >
-      {!indeterminate && (
-        <div
-          className={`h-full rounded-full transition-[width] duration-500 ease-out ${
-            tone === "mark" ? "bg-reject" : tone === "keep" ? "bg-keep" : tone === "unsure" ? "bg-unsure" : "bg-ink"
-          }`}
-          style={{ width: `${pct}%` }}
-        />
-      )}
-    </div>
+    <GlisseProgress
+      aria-label="Progress"
+      value={indeterminate ? undefined : pct}
+      max={100}
+      className={className}
+      style={
+        {
+          maxWidth: "none",
+          ...(width !== undefined ? { width } : {}),
+          ...(fillColor ? { "--lg-fill": fillColor } : {}),
+        } as CSSProperties
+      }
+    />
   );
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Notices — floating pill messages, never a box inside the page flow
+ * Notices — floating Liquid Glass pill messages over photos & page flow
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export interface NoticeAction {
@@ -316,23 +448,20 @@ export function Notice({
   dismissLabel?: string;
 }) {
   return (
-    <div
+    <Glass
+      variant="regular"
       role={tone === "error" ? "alert" : "status"}
-      className="fade-enter pointer-events-auto flex max-w-[min(720px,calc(100vw-32px))] items-center gap-4 rounded-[24px] bg-ink py-2 pl-5 pr-2 text-sm text-white"
+      className="fade-enter pointer-events-auto flex max-w-[min(720px,calc(100vw-32px))] items-center gap-3 py-2 pl-5 pr-2 text-sm text-ink"
+      style={{ borderRadius: 999 }}
     >
-      {tone === "error" && <span className="h-2 w-2 shrink-0 rounded-full bg-mark" />}
-      <span className="min-w-0 flex-1 py-1 leading-5">{children}</span>
+      {tone === "error" && <span className="h-2 w-2 shrink-0 rounded-full bg-reject" />}
+      <span className="min-w-0 flex-1 py-1 leading-5 font-medium">{children}</span>
       {actions.length > 0 && (
-        <span className="flex shrink-0 items-center gap-1">
+        <span className="flex shrink-0 items-center gap-1.5">
           {actions.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              onClick={a.onClick}
-              className="h-8 rounded-chip px-3 text-sm font-medium text-white hover:bg-white/15"
-            >
+            <GlisseButton key={a.label} size="sm" onClick={a.onClick}>
               {a.label}
-            </button>
+            </GlisseButton>
           ))}
         </span>
       )}
@@ -341,14 +470,22 @@ export function Notice({
           type="button"
           aria-label={dismissLabel}
           onClick={onDismiss}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-chip text-white/60 hover:bg-white/15 hover:text-white"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-black/[0.06] hover:text-ink"
         >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
             <path d="M7 7l10 10M17 7 7 17" />
           </svg>
         </button>
       )}
-    </div>
+    </Glass>
   );
 }
 
@@ -360,6 +497,59 @@ export function NoticeDock({ children, bottom = 32 }: { children: ReactNode; bot
     >
       {children}
     </div>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * ConfirmDialog — Glisse native <dialog> alert for confirmations
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel,
+  cancelLabel,
+  destructive = false,
+  busy = false,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description?: ReactNode;
+  confirmLabel: ReactNode;
+  cancelLabel: ReactNode;
+  destructive?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <GlisseDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) onOpenChange(next);
+      }}
+      dismissible={!busy}
+      title={title}
+      description={description}
+      actions={
+        <>
+          <GlisseButton disabled={busy} onClick={() => onOpenChange(false)}>
+            {cancelLabel}
+          </GlisseButton>
+          <GlisseButton
+            variant={destructive ? "glass" : "filled"}
+            destructive={destructive}
+            loading={busy}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </GlisseButton>
+        </>
+      }
+    />
   );
 }
 
@@ -734,11 +924,12 @@ export function Menu({
 
   return createPortal(
     <>
-      <div
+      <Glass
         ref={rootRef}
+        variant="regular"
         role="menu"
-        className="fade-enter fixed z-[70] rounded-panel bg-paper p-2 shadow-[0_8px_32px_rgba(24,24,24,0.12)]"
-        style={{ ...rootPos, width }}
+        className="fade-enter fixed z-[70] p-2"
+        style={{ ...rootPos, width, borderRadius: 20 }}
         onMouseMove={handleRootMove}
         onMouseLeave={scheduleSubClose}
       >
@@ -784,14 +975,15 @@ export function Menu({
             }}
           />
         ))}
-      </div>
+      </Glass>
 
       {openItem?.submenu && (
-        <div
+        <Glass
           ref={subRef}
+          variant="regular"
           role="menu"
-          className="fade-enter fixed z-[71] max-h-[60vh] overflow-y-auto rounded-panel bg-paper p-2 shadow-[0_8px_32px_rgba(24,24,24,0.12)]"
-          style={{ ...subPos, width }}
+          className="fade-enter fixed z-[71] max-h-[60vh] overflow-y-auto p-2"
+          style={{ ...subPos, width, borderRadius: 20 }}
           onMouseEnter={() => {
             apexRef.current = null;
             pendingRef.current = null;
@@ -829,7 +1021,7 @@ export function Menu({
               }}
             />
           ))}
-        </div>
+        </Glass>
       )}
     </>,
     document.body,
@@ -846,6 +1038,7 @@ export function Thumb({
   verdict,
   pop = false,
   veiled = false,
+  backdrop = true,
   className = "",
   imgClassName = "",
   children,
@@ -855,6 +1048,7 @@ export function Thumb({
   verdict?: Verdict | null;
   pop?: boolean;
   veiled?: boolean;
+  backdrop?: boolean;
   className?: string;
   imgClassName?: string;
   children?: ReactNode;
@@ -875,6 +1069,7 @@ export function Thumb({
         alt={alt}
         loading="lazy"
         draggable={false}
+        data-glisse-backdrop={backdrop ? "" : undefined}
         className={`h-full w-full rounded-[5px] object-cover transition-[filter,opacity] duration-300 ${
           veiled ? "opacity-60 grayscale" : ""
         } ${imgClassName}`}
@@ -907,9 +1102,8 @@ export function EmptyState({
 
 export function Loading({ label, className = "" }: { label: string; className?: string }) {
   return (
-    <div className={`flex items-center justify-center gap-4 py-24 text-sm text-ink-2 ${className}`}>
-      <ProgressLine indeterminate className="w-24" />
-      <span className="sr-only">{label}</span>
+    <div className={`flex items-center justify-center gap-3 py-24 text-sm text-ink-2 ${className}`}>
+      <Spinner size="md" aria-label={label} />
     </div>
   );
 }

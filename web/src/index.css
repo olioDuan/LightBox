@@ -50,6 +50,14 @@
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root,
+[data-theme="light"] {
+  --lg-fill: #0088ff;
+  --lg-destructive: #d4473c;
+  --lg-on: #2f9a5c;
+  --lg-foreground: #181818;
+}
+
 html,
 body,
 #root {
@@ -77,10 +85,36 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-*:focus-visible {
-  outline: 2px solid var(--color-ink);
+:where(*):not([class*="lg-"]):not([class*="lg-"] *):focus-visible {
+  outline: 2px solid var(--lg-fill, var(--color-ink));
   outline-offset: 2px;
   border-radius: 8px;
+}
+
+/* Harmonize Glisse pill focus rings & full-width Select hit targets */
+.lg-input input:focus,
+.lg-input input:focus-visible,
+.lg-select select:focus,
+.lg-select select:focus-visible {
+  outline: none !important;
+}
+
+.lg-input:has(input:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--lg-fill) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.lg-select select {
+  width: 100%;
+}
+
+.lg-select:has(select:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--lg-fill) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.lg-progress {
+  flex-shrink: 0;
 }
 
 @layer components {

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Input as GlisseInput, Modal, Select as GlisseSelect, Spinner } from "glisse";
 import {
   api,
   type AgentEventItem,
@@ -12,8 +13,34 @@ import {
 import { useI18n } from "../i18n";
 import { AiConnectionBar } from "./AiConnectionBar";
 import { QuarantineModal } from "./QuarantineModal";
-import { Button, Icon, IconButton, Kbd, ProgressLine } from "./ui";
-import { Check, Lightning, Plus, Send, Sparkles, X } from "reicon-react";
+import { Button, Icon, IconButton, Kbd } from "./ui";
+import { Check, Lightning, Lock, Plus, Send, Sparkles, X } from "reicon-react";
+
+const PROMPT_STARTERS = {
+  "zh-CN": [
+    "帮我复核存疑照片，把明显模糊或闭眼的挑出来",
+    "从这一场里帮我挑出最出片的 10 张",
+    "把连拍里每组最清晰、表情最好的一张选出来",
+  ],
+  "en-US": [
+    "Review unsure photos and flag obvious blur or closed eyes",
+    "Pick the best 10 standout shots from this session",
+    "Choose the sharpest, best-expression frame in each burst",
+  ],
+} as const;
+
+const RULE_PRESETS = {
+  "zh-CN": [
+    "保留所有人物合影",
+    "保留有氛围的慢门/动态虚化",
+    "拿不准的先标存疑，不要直接待删",
+  ],
+  "en-US": [
+    "Keep all group photos",
+    "Keep intentional slow-shutter motion blur",
+    "Mark borderline shots unsure instead of rejecting",
+  ],
+} as const;
 
 interface AgentDrawerProps {
   open: boolean;
@@ -53,6 +80,7 @@ export function AgentDrawer({
   const [inputText, setInputText] = useState("");
   const [constraintInput, setConstraintInput] = useState("");
   const [constraints, setConstraints] = useState<string[]>([]);
+  const [constraintsOpen, setConstraintsOpen] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openingPlan, setOpeningPlan] = useState(false);
@@ -157,15 +185,15 @@ export function AgentDrawer({
     ? agentSession.constraints
     : constraints;
 
-  if (!open) return null;
-
-  function handleAddConstraint() {
-    const trimmed = constraintInput.trim();
+  function handleAddConstraint(value?: string) {
+    const trimmed = (value ?? constraintInput).trim();
     if (!trimmed) return;
     if (!constraints.includes(trimmed)) {
       setConstraints((prev) => [...prev, trimmed]);
     }
-    setConstraintInput("");
+    if (value === undefined) {
+      setConstraintInput("");
+    }
   }
 
   function handleResetConversation() {
@@ -173,6 +201,7 @@ export function AgentDrawer({
     setLiveEvents([]);
     setLiveTodos([]);
     setLiveStage("explore");
+    setConstraintsOpen(false);
     setError(null);
   }
 
@@ -298,156 +327,149 @@ export function AgentDrawer({
 
   return (
     <>
-      <div
-        className="fade-enter fixed inset-0 z-40 flex justify-end bg-[#181818]/20"
-        onClick={onClose}
-        role="presentation"
+      <Modal
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        size="lg"
+        style={
+          {
+            "--lg-modal-width": "680px",
+            "--lg-modal-height": "min(760px, 88vh)",
+            "--lg-modal-radius": "28px",
+          } as CSSProperties
+        }
       >
-        <aside
-          className="sheet-enter flex h-full w-full max-w-[480px] flex-col bg-paper sm:my-2 sm:mr-2 sm:h-[calc(100%-16px)] sm:rounded-dialog"
-          onClick={(e) => e.stopPropagation()}
-          aria-label={t.agentDrawerTitle}
-        >
-          {/* Header */}
-          <div className="shrink-0 space-y-4 px-6 pb-4 pt-6">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Icon as={Sparkles} />
-                <h2 className="text-lg font-semibold text-ink">{t.agentDrawerTitle}</h2>
-                <Kbd>⌘K</Kbd>
-              </div>
-              <div className="flex items-center gap-1">
-                {agentSession && (
-                  <Button variant="ghost" size="sm" icon={Plus} onClick={handleResetConversation}>
-                    {t.agentNewChatBtn}
-                  </Button>
-                )}
-                <IconButton icon={X} label={t.agentClose} onClick={onClose} />
-              </div>
-            </div>
+        <Modal.Header>
+          <Modal.Title>
+            <span className="inline-flex items-center gap-2">
+              <Icon as={Sparkles} className="-ml-1" />
+              <span>{t.agentDrawerTitle}</span>
+              <Kbd>⌘K</Kbd>
+            </span>
+          </Modal.Title>
+          {agentSession && (
+            <Modal.Action>
+              <Button variant="ghost" size="sm" icon={Plus} onClick={handleResetConversation}>
+                {t.agentNewChatBtn}
+              </Button>
+            </Modal.Action>
+          )}
+          <Modal.Close />
+        </Modal.Header>
 
+        <Modal.Body ref={scrollRef} className="space-y-5">
+          {/* AI connection & session controls (clean header, no competing input) */}
+          <div className="space-y-3.5">
             <AiConnectionBar open={open} onConnectionLoaded={handleConnectionLoaded} />
 
-            <div className="flex items-center gap-2">
-              <select
+            <div className="flex flex-wrap items-center gap-2">
+              <GlisseSelect
+                size="lg"
+                aria-label={t.agentSelectSession}
                 value={selectedSessionId}
-                onChange={(e) => {
-                  setSelectedSessionId(e.target.value);
+                disabled={sessions.length === 0}
+                onValueChange={(nextId) => {
+                  setSelectedSessionId(nextId);
                   handleResetConversation();
                 }}
-                aria-label={t.agentSelectSession}
-                className="field min-w-0 flex-1"
-              >
-                {sessions.length === 0 ? (
-                  <option value="">{t.agentNoSessions}</option>
-                ) : (
-                  sessions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))
-                )}
-              </select>
+                items={
+                  sessions.length === 0
+                    ? [{ value: "", label: t.agentNoSessions }]
+                    : sessions.map((s) => ({ value: s.id, label: s.name }))
+                }
+                style={{ flex: 1, minWidth: 200 }}
+              />
               <Button
                 variant="secondary"
-                disabled={!selectedSessionId || running || agentRoleDisabled}
+                loading={running}
+                disabled={!selectedSessionId || agentRoleDisabled}
                 onClick={() => void handleRunSupervisor()}
               >
                 {t.agentSupervisorBtn}
               </Button>
             </div>
 
-            {/* Stages are a real sequence: explore → review → propose */}
-            <div className="flex flex-col gap-2">
-              <ol className="flex items-center gap-2 text-sm">
-                {STAGES.map((st, idx) => {
-                  const active = displayedStage === st;
-                  const passed = stageIdx > idx;
-                  return (
-                    <li key={st} className="flex flex-1 flex-col gap-2">
-                      <span
-                        className={`h-1 rounded-full transition-colors duration-300 ${
-                          active && running
-                            ? "progress-indeterminate bg-table-2"
-                            : active
-                              ? "bg-ink"
-                              : passed
-                                ? "bg-ink-3"
-                                : "bg-table-2"
-                        }`}
-                      />
-                      <span className={active ? "font-medium text-ink" : "text-ink-3"}>
-                        {t.agentStageLabels[st] ?? st}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-              <div
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-3 tabular-nums"
-                title={`${t.agentWhitelistBadge}\n${t.agentZeroKeyNote}`}
-              >
-                <span>{t.agentContextTokens(ctxK)}</span>
-                {(agentSession?.stage_rebuilds ?? 0) > 0 && (
-                  <span className="text-ink-2">{t.agentStageRebuilds(agentSession?.stage_rebuilds ?? 0)}</span>
-                )}
-                <span>{t.agentViewedPhotos(agentSession?.viewed_photos ?? 0)}</span>
-                <span>${(agentSession?.spent_usd ?? 0).toFixed(4)}</span>
-              </div>
-            </div>
-
-            {/* Pinned hard constraints */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={constraintInput}
-                  onChange={(e) => setConstraintInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddConstraint();
-                    }
-                  }}
-                  placeholder={t.agentConstraintPlaceholder}
-                  aria-label={t.agentConstraintsLabel}
-                  className="field h-8 min-w-0 flex-1 rounded-chip px-3"
-                />
-                {constraintInput.trim() && (
-                  <Button variant="secondary" size="sm" className="fade-enter" onClick={handleAddConstraint}>
-                    {t.agentConstraintAdd}
-                  </Button>
-                )}
-              </div>
-              {displayedConstraints.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1" aria-label={t.agentConstraintsLabel}>
-                  {displayedConstraints.map((c) => (
-                    <span
-                      key={c}
-                      className="inline-flex h-8 items-center gap-1 rounded-chip bg-table pl-3 pr-1 text-sm text-ink"
-                    >
-                      <span>{c}</span>
-                      {!agentSession ? (
-                        <button
-                          type="button"
-                          aria-label={`${t.uiDismiss} ${c}`}
-                          onClick={() => setConstraints((prev) => prev.filter((item) => item !== c))}
-                          className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-3 hover:bg-table-2 hover:text-ink"
-                        >
-                          <X size={14} strokeWidth={1.5} />
-                        </button>
-                      ) : (
-                        <span className="w-2" />
-                      )}
+            {/* Stage pipeline appears once a run is active or has history */}
+            {(running || displayedEvents.length > 0) && (
+              <div className="flex flex-col gap-2 pt-1">
+                <ol className="flex items-center gap-2 text-sm">
+                  {STAGES.map((st, idx) => {
+                    const active = displayedStage === st;
+                    const passed = stageIdx > idx;
+                    return (
+                      <li key={st} className="flex flex-1 flex-col gap-1.5">
+                        <span
+                          className={`h-1.5 rounded-full transition-colors duration-300 ${
+                            active && running
+                              ? "progress-indeterminate bg-black/10"
+                              : active
+                                ? "bg-[var(--lg-fill)]"
+                                : passed
+                                  ? "bg-ink-3"
+                                  : "bg-black/10"
+                          }`}
+                        />
+                        <span className={active ? "font-medium text-ink" : "text-ink-3"}>
+                          {t.agentStageLabels[st] ?? st}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div
+                  className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3 tabular-nums"
+                  title={`${t.agentWhitelistBadge}\n${t.agentZeroKeyNote}`}
+                >
+                  <span>{t.agentContextTokens(ctxK)}</span>
+                  {(agentSession?.stage_rebuilds ?? 0) > 0 && (
+                    <span className="text-ink-2">
+                      {t.agentStageRebuilds(agentSession?.stage_rebuilds ?? 0)}
                     </span>
-                  ))}
+                  )}
+                  <span>{t.agentViewedPhotos(agentSession?.viewed_photos ?? 0)}</span>
+                  <span>${(agentSession?.spent_usd ?? 0).toFixed(4)}</span>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* Timeline */}
-          <div ref={scrollRef} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-4">
+          {/* Conversation timeline / starter examples */}
+          <div className="space-y-5 border-t border-black/[0.07] pt-5">
+            {displayedEvents.length === 0 && !running && (
+              <section className="flex flex-col gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-ink">
+                    {lang === "zh-CN" ? "直接告诉我你想怎么选片" : "Tell me how you want to cull"}
+                  </p>
+                  <p className="text-xs text-ink-2">
+                    {lang === "zh-CN"
+                      ? "在下方主输入框发指令，或点一个常用示例快速开始；如有全程生效的底线，可在输入框上方添加保护规则。"
+                      : "Type your goal below or pick a starter; add optional guardrails above the input if you want rules to stay pinned."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {PROMPT_STARTERS[lang].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={!selectedSessionId || running}
+                      onClick={() => {
+                        if (agentRoleDisabled || !selectedSessionId) {
+                          setInputText(prompt);
+                        } else {
+                          void handleSendMessage({ message: prompt });
+                        }
+                      }}
+                      className="rounded-full bg-black/[0.05] px-3.5 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:bg-black/[0.09] disabled:opacity-40"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
             {displayedTodos.length > 0 && (
               <section className="flex flex-col gap-2">
                 <h3 className="text-sm font-medium text-ink">{t.agentTodosTitle}</h3>
@@ -456,9 +478,9 @@ export function AgentDrawer({
                     <li key={todo.id} className="flex items-center gap-2 text-sm">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center">
                         {todo.status === "done" ? (
-                          <Check size={16} strokeWidth={1.5} className="text-ink-3" />
+                          <Check size={16} strokeWidth={1.5} className="text-keep" />
                         ) : todo.status === "in_progress" ? (
-                          <span className="h-2 w-2 animate-pulse rounded-full bg-ink" />
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--lg-fill)]" />
                         ) : (
                           <span className="h-2 w-2 rounded-full shadow-[inset_0_0_0_1.5px_var(--color-ink-3)]" />
                         )}
@@ -489,10 +511,10 @@ export function AgentDrawer({
                       key={run.agent_session_id}
                       type="button"
                       onClick={() => void handleSelectRecent(run.agent_session_id)}
-                      className="flex h-12 items-center justify-between gap-4 rounded-btn px-2 text-left text-sm hover:bg-table"
+                      className="flex h-11 items-center justify-between gap-4 rounded-xl px-3 text-left text-sm transition-colors hover:bg-black/[0.05]"
                     >
                       <span className="truncate text-ink">{run.latest_user_message || run.mode}</span>
-                      <span className="shrink-0 text-ink-3">{run.status}</span>
+                      <span className="shrink-0 text-xs text-ink-3">{run.status}</span>
                     </button>
                   ))}
                 </div>
@@ -506,7 +528,7 @@ export function AgentDrawer({
                 if (!text) return null;
                 return (
                   <div key={`${ev.seq}-${ev.event_type}`} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-[20px] rounded-br-[8px] bg-table px-4 py-2 text-sm leading-6 text-ink">
+                    <div className="max-w-[85%] rounded-[20px] rounded-br-[6px] bg-[var(--lg-fill)] px-4 py-2 text-sm leading-6 text-white">
                       {text}
                     </div>
                   </div>
@@ -515,7 +537,7 @@ export function AgentDrawer({
 
               if (ev.event_type === "stage_rebuild") {
                 return (
-                  <p key={`${ev.seq}-${ev.event_type}`} className="text-sm text-ink-3 tabular-nums">
+                  <p key={`${ev.seq}-${ev.event_type}`} className="text-xs text-ink-3 tabular-nums">
                     {String(p.from_stage ?? "")} → {String(p.to_stage ?? "")} ·{" "}
                     {String(p.prev_tokens_est ?? "")} tok
                   </p>
@@ -530,10 +552,10 @@ export function AgentDrawer({
                 return (
                   <div key={`${ev.seq}-${ev.event_type}`} className="flex flex-col gap-2">
                     {calls.length > 0 && (
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-3">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
                         {calls.map((c) => (
                           <span key={c.id} className="inline-flex items-center gap-1">
-                            <Lightning size={14} strokeWidth={1.5} />
+                            <Lightning size={13} strokeWidth={1.6} />
                             {c.name}
                           </span>
                         ))}
@@ -555,7 +577,7 @@ export function AgentDrawer({
                   : [];
                 if (results.length === 0) return null;
                 return (
-                  <div key={`${ev.seq}-${ev.event_type}`} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <div key={`${ev.seq}-${ev.event_type}`} className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                     {results.map((r) => {
                       const bad = r.is_error || r.hook_decision === "DENY";
                       return (
@@ -573,12 +595,12 @@ export function AgentDrawer({
             })}
 
             {agentSession?.status === "awaiting_user" && agentSession.pending_ask && (
-              <section className="fade-enter flex flex-col gap-2 rounded-panel bg-table p-4">
+              <section className="fade-enter flex flex-col gap-2 rounded-[18px] bg-black/[0.04] p-4">
                 <div className="flex items-center gap-2 text-sm font-medium text-ink">
                   <span className="h-2 w-2 rounded-full bg-unsure" />
                   {t.agentAskTitle}
                 </div>
-                <div className="text-sm text-ink-2">{agentSession.pending_ask.tool_call.name}</div>
+                <div className="text-xs text-ink-2">{agentSession.pending_ask.tool_call.name}</div>
                 <p className="text-sm leading-6 text-ink">{agentSession.pending_ask.reason}</p>
                 <div className="flex items-center gap-2 pt-2">
                   <Button
@@ -608,7 +630,7 @@ export function AgentDrawer({
             )}
 
             {verifierReport && verifierSeverity && (
-              <section className="fade-enter flex flex-col gap-2 rounded-panel bg-table p-4">
+              <section className="fade-enter flex flex-col gap-2 rounded-[18px] bg-black/[0.04] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-medium text-ink">
                     <span
@@ -623,7 +645,7 @@ export function AgentDrawer({
                     {t.agentVerifierCardTitle}
                   </div>
                   {verifierReport.layer2?.model_id && (
-                    <span className="truncate text-sm text-ink-3">{verifierReport.layer2.model_id}</span>
+                    <span className="truncate text-xs text-ink-3">{verifierReport.layer2.model_id}</span>
                   )}
                 </div>
                 <div className="text-sm text-ink-2 tabular-nums">
@@ -646,7 +668,7 @@ export function AgentDrawer({
                     <Button
                       variant="mark"
                       size="sm"
-                      disabled={openingPlan}
+                      loading={openingPlan}
                       onClick={() => void handleOpenApprovePlan(agentSession.latest_plan!.plan_id)}
                     >
                       {openingPlan ? t.agentOpeningPlan : t.agentGoApprove}
@@ -657,8 +679,8 @@ export function AgentDrawer({
             )}
 
             {running && (
-              <div className="fade-enter flex items-center gap-4 text-sm text-ink-2">
-                <ProgressLine indeterminate className="w-16" />
+              <div className="fade-enter flex items-center gap-3 text-sm text-ink-2">
+                <Spinner size="sm" aria-label={t.agentThinking} />
                 <span>{t.agentThinking}</span>
               </div>
             )}
@@ -667,36 +689,147 @@ export function AgentDrawer({
               <p className="text-sm text-mark">{error || agentSession?.error}</p>
             )}
           </div>
+        </Modal.Body>
 
-          {/* Composer */}
+        <Modal.Footer>
+          <div className="flex w-full flex-col gap-2.5">
+          {/* Secondary guardrail row: collapsed by default into a lightweight pill */}
+          {(displayedConstraints.length > 0 || !agentSession) && (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-1.5" aria-label={t.agentConstraintsLabel}>
+                {displayedConstraints.map((c) => (
+                  <span
+                    key={c}
+                    className="inline-flex h-7 items-center gap-1 rounded-full bg-black/[0.06] pl-2.5 pr-1 text-xs font-medium text-ink"
+                  >
+                    <Lock size={12} strokeWidth={1.7} className="shrink-0 text-ink-2" aria-hidden="true" />
+                    <span>{c}</span>
+                    {!agentSession ? (
+                      <button
+                        type="button"
+                        aria-label={`${t.uiDismiss} ${c}`}
+                        onClick={() => setConstraints((prev) => prev.filter((item) => item !== c))}
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-ink-3 hover:bg-black/[0.08] hover:text-ink"
+                      >
+                        <X size={12} strokeWidth={1.6} />
+                      </button>
+                    ) : (
+                      <span className="w-1.5" />
+                    )}
+                  </span>
+                ))}
+
+                {!agentSession && (
+                  <button
+                    type="button"
+                    aria-expanded={constraintsOpen}
+                    title={
+                      lang === "zh-CN"
+                        ? "可选：设置整个选片过程中 AI 绝不能违背的保护底线"
+                        : "Optional: pin rules the agent must always respect across turns"
+                    }
+                    onClick={() => setConstraintsOpen((prev) => !prev)}
+                    className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-black/[0.05] hover:text-ink"
+                  >
+                    <Plus
+                      size={13}
+                      strokeWidth={1.8}
+                      className={`transition-transform duration-150 ${constraintsOpen ? "rotate-45" : ""}`}
+                    />
+                    <span>
+                      {constraintsOpen
+                        ? lang === "zh-CN"
+                          ? "收起保护规则"
+                          : "Hide guardrails"
+                        : lang === "zh-CN"
+                          ? "添加保护规则（可选）"
+                          : "Add guardrail (optional)"}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {!agentSession && constraintsOpen && (
+                <div className="fade-enter flex flex-col gap-2 rounded-[16px] bg-black/[0.04] p-3">
+                  <p className="text-xs text-ink-2">
+                    {lang === "zh-CN"
+                      ? "保护规则会在整个选片流程中全程生效，AI 不会删除符合条件的作品："
+                      : "Pinned guardrails stay active across every step so the agent won't reject matching shots:"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {RULE_PRESETS[lang]
+                      .filter((preset) => !constraints.includes(preset))
+                      .map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleAddConstraint(preset)}
+                          className="inline-flex items-center gap-1 rounded-full bg-paper/80 px-2.5 py-1 text-xs text-ink-2 transition-colors hover:bg-paper hover:text-ink"
+                        >
+                          <Plus size={11} strokeWidth={1.8} />
+                          <span>{preset}</span>
+                        </button>
+                      ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <GlisseInput
+                      size="sm"
+                      clearable
+                      value={constraintInput}
+                      onValueChange={setConstraintInput}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddConstraint();
+                        }
+                      }}
+                      placeholder={t.agentConstraintPlaceholder}
+                      aria-label={t.agentConstraintsLabel}
+                      style={{ maxWidth: "none", flex: 1 }}
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!constraintInput.trim()}
+                      onClick={() => handleAddConstraint()}
+                    >
+                      {t.agentConstraintAdd}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Primary main composer — the single clear action bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleSendMessage();
             }}
-            className="relative shrink-0 p-4"
+            className="flex w-full items-center gap-2"
           >
-            <input
-              type="text"
+            <GlisseInput
+              size="lg"
               value={inputText}
               disabled={!selectedSessionId || running || agentRoleDisabled}
-              onChange={(e) => setInputText(e.target.value)}
+              onValueChange={setInputText}
               placeholder={t.agentInputPlaceholder}
               aria-label={t.agentInputPlaceholder}
-              className="field h-12 w-full rounded-[24px] pl-5 pr-14"
+              style={{ maxWidth: "none", flex: 1 }}
             />
             <IconButton
               type="submit"
               icon={Send}
               label={t.agentSend}
               variant="primary"
-              size="sm"
-              disabled={!selectedSessionId || running || agentRoleDisabled || !inputText.trim()}
-              className="absolute right-6 top-1/2 -translate-y-1/2 rounded-full"
+              loading={running}
+              disabled={!selectedSessionId || agentRoleDisabled || !inputText.trim()}
             />
           </form>
-        </aside>
-      </div>
+          </div>
+        </Modal.Footer>
+      </Modal>
 
       {approvalDraft && (
         <QuarantineModal

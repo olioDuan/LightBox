@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Input as GlisseInput } from "glisse";
 import {
   api,
   type DraftObviousResponse,
@@ -10,6 +11,7 @@ import { QuarantineModal } from "../components/QuarantineModal";
 import { verdictForPhoto, isPhotoFinalized } from "../components/photoMarks";
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   Icon,
   IconButton,
@@ -98,7 +100,7 @@ function SessionRow({
           : t.sessionStatusInProgress(unreviewed);
 
   return (
-    <article>
+    <article className="rounded-[24px] bg-table/65 p-6 transition-colors duration-200 hover:bg-table">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1">
           <button
@@ -128,7 +130,7 @@ function SessionRow({
           <Button
             variant="secondary"
             icon={Search}
-            disabled={screening}
+            loading={screening}
             onClick={() => onAutoScreen(session)}
           >
             {screening ? t.autoScreening : t.autoScreen}
@@ -150,11 +152,11 @@ function SessionRow({
         tabIndex={-1}
         aria-hidden="true"
         onClick={() => onOpenReview(session.id)}
-        className="mt-6 grid w-full grid-cols-[repeat(auto-fill,minmax(104px,1fr))] grid-rows-[80px] auto-rows-[0px] gap-x-2 gap-y-0 overflow-hidden"
+        className="mt-5 grid w-full grid-cols-[repeat(auto-fill,minmax(104px,1fr))] grid-rows-[80px] auto-rows-[0px] gap-x-2 gap-y-0 overflow-hidden"
       >
         {previewQ.isLoading
           ? Array.from({ length: 8 }).map((_, i) => (
-              <span key={i} className="h-20 rounded-chip bg-table" />
+              <span key={i} className="h-20 rounded-chip bg-table-2/70" />
             ))
           : preview.map((item) => (
               <Thumb
@@ -173,15 +175,15 @@ function SessionRow({
             {statusText}
           </span>
           {screening && (
-            <span className="fade-enter flex items-center gap-2 text-ink-2">
-              <ProgressLine indeterminate className="w-16" />
-              {t.autoScreening}
+            <span className="fade-enter inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-2">
+              <ProgressLine indeterminate width={64} />
+              <span>{t.autoScreening}</span>
             </span>
           )}
           {unreviewed > 0 && reviewTotal > 0 && (
-            <span className="flex items-center gap-2 text-ink-2">
-              <ProgressLine value={progressPct} className="w-24" />
-              <span>{t.sessionProgressRatio(reviewed, reviewTotal)}</span>
+            <span className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-ink-2">
+              <ProgressLine value={progressPct} width={96} />
+              <span className="whitespace-nowrap">{t.sessionProgressRatio(reviewed, reviewTotal)}</span>
             </span>
           )}
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-2">
@@ -235,6 +237,8 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
   const [folderInput, setFolderInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [screeningSessionId, setScreeningSessionId] = useState<string | null>(null);
+  const [pendingResetSession, setPendingResetSession] = useState<SessionInfo | null>(null);
+  const [resetting, setResetting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastAppliedPlanId, setLastAppliedPlanId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -387,8 +391,10 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
     }
   }
 
-  async function handleResetReview(session: SessionInfo) {
-    if (!window.confirm(t.resetReviewConfirm)) return;
+  async function handleConfirmResetReview() {
+    const session = pendingResetSession;
+    if (!session || resetting) return;
+    setResetting(true);
     setError(null);
     setNotice(null);
     setLastAppliedPlanId(null);
@@ -397,8 +403,11 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
       await queryClient.invalidateQueries({ queryKey: ["session-summary", session.id] });
       await queryClient.invalidateQueries({ queryKey: ["session-photos", session.id] });
       setNotice(t.resetReviewDone(session.name));
+      setPendingResetSession(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -431,17 +440,17 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
       : undefined;
 
   return (
-    <div className="mx-auto max-w-5xl px-6 pb-32 pt-12 sm:px-12">
+    <div className="mx-auto max-w-5xl px-6 pb-32 pt-8 sm:px-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-lg font-semibold text-ink">{t.sessionsTitle}</h1>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" icon={Play} disabled={busy} onClick={() => void handleRunDemo()}>
+          <Button variant="secondary" icon={Play} disabled={busy} onClick={() => void handleRunDemo()}>
             {t.runDemo}
           </Button>
           <Button
             variant="primary"
             icon={Folder}
-            disabled={busy}
+            loading={busy}
             onClick={() => void handlePickFolder()}
           >
             {t.pickFolder}
@@ -450,22 +459,24 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
       </div>
 
       <form
-        className="intent mt-8 flex items-center gap-2"
+        className="intent mt-6 flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void runScan(folderInput);
         }}
       >
-        <input
-          type="text"
+        <GlisseInput
+          size="lg"
+          clearable
+          icon={<Folder strokeWidth={1.6} aria-hidden="true" />}
           value={folderInput}
-          onChange={(e) => setFolderInput(e.target.value)}
+          onValueChange={setFolderInput}
           placeholder={t.scanPathPlaceholder}
           aria-label={t.scanPathPlaceholder}
-          className="field h-12 min-w-0 flex-1"
+          style={{ maxWidth: "none", flex: 1 }}
         />
         {folderInput.trim() && (
-          <Button type="submit" variant="primary" size="lg" disabled={busy} className="fade-enter">
+          <Button type="submit" variant="primary" size="lg" loading={busy} className="fade-enter">
             {t.startScan}
           </Button>
         )}
@@ -491,7 +502,7 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
         </div>
       )}
 
-      <div className="mt-16 flex flex-col gap-16">
+      <div className="mt-10 flex flex-col gap-6">
         {sessionsQ.isLoading ? (
           <Loading label={t.loading} />
         ) : sessions.length === 0 ? (
@@ -502,7 +513,7 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
             <Button
               variant="primary"
               icon={Folder}
-              disabled={busy}
+              loading={busy}
               onClick={() => void handlePickFolder()}
             >
               {t.pickFolder}
@@ -517,12 +528,26 @@ export function SessionsView({ onOpenReview }: SessionsViewProps) {
               onOpenReview={onOpenReview}
               onOpenFolder={(id) => void handleOpenShootFolder(id)}
               onAutoScreen={(s) => void handleAutoScreen(s)}
-              onResetReview={(s) => void handleResetReview(s)}
+              onResetReview={(s) => setPendingResetSession(s)}
               onQuickQuarantine={(id) => void handleQuickQuarantine(id)}
             />
           ))
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingResetSession !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingResetSession(null);
+        }}
+        title={t.resetReview}
+        description={t.resetReviewConfirm}
+        confirmLabel={t.resetReview}
+        cancelLabel={t.modalCancel}
+        destructive
+        busy={resetting}
+        onConfirm={() => void handleConfirmResetReview()}
+      />
 
       <NoticeDock>
         {notice && (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Checkbox, Input as GlisseInput, Select as GlisseSelect } from "glisse";
 import {
   ApiError,
   api,
@@ -468,7 +469,7 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
   const busy = testing || saving || deleting;
 
   return (
-    <div className="flex flex-col gap-3 rounded-panel bg-table px-4 py-3">
+    <div className="flex flex-col gap-3 rounded-[18px] bg-black/[0.04] px-4 py-3">
       {/* Compact single-surface status bar */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
@@ -521,7 +522,7 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
         </div>
 
         <Button
-          variant="ghost"
+          variant="secondary"
           size="sm"
           iconRight={expanded ? ChevronUp : ChevronDown}
           onClick={() => {
@@ -541,44 +542,42 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
       {expanded && (
         <div className="fade-enter flex flex-col gap-3 pt-1">
           {/* Provider */}
-          <label className="flex flex-col gap-1 text-xs text-ink-2">
+          <label className="flex flex-col gap-1.5 text-xs text-ink-2">
             <span>{t.aiFieldProvider}</span>
-            <select
+            <GlisseSelect
+              size="md"
+              aria-label={t.aiFieldProvider}
               value={provider}
               disabled={busy}
-              onChange={(e) => handleProviderChange(e.target.value as AiProvider)}
-              className="field h-9 bg-paper px-3 text-sm"
-            >
-              {PROVIDERS.map((p) => (
-                <option key={p} value={p}>
-                  {t.aiProviderLabels[p]}
-                </option>
-              ))}
-            </select>
+              onValueChange={(v) => handleProviderChange(v as AiProvider)}
+              items={PROVIDERS.map((p) => ({ value: p, label: t.aiProviderLabels[p] }))}
+              style={{ width: "100%" }}
+            />
           </label>
 
           {/* API Key (non-Ollama) */}
           {provider !== "ollama" && (
-            <label className="flex flex-col gap-1 text-xs text-ink-2">
+            <label className="flex flex-col gap-1.5 text-xs text-ink-2">
               <span>{t.aiFieldApiKey}</span>
-              <input
+              <GlisseInput
+                size="md"
                 type="password"
                 autoComplete="off"
                 value={apiKey}
                 disabled={busy}
-                onChange={(e) => setApiKey(e.target.value)}
+                onValueChange={setApiKey}
                 placeholder={
                   sameProviderAsSaved && conn?.key_suffix
                     ? t.aiFieldApiKeyKeepHint(formatKeySuffix(conn.key_suffix))
                     : t.aiFieldApiKeyPlaceholder
                 }
-                className="field h-9 bg-paper px-3 text-sm"
+                style={{ maxWidth: "none", width: "100%" }}
               />
             </label>
           )}
 
           {/* Base URL (Ollama with model fetch, Custom required, Cloud optional) */}
-          <div className="flex flex-col gap-1 text-xs text-ink-2">
+          <div className="flex flex-col gap-1.5 text-xs text-ink-2">
             <span>
               {provider === "ollama"
                 ? t.aiFieldOllamaBaseUrl
@@ -587,12 +586,13 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
                   : t.aiFieldBaseUrl}
             </span>
             <div className="flex items-center gap-2">
-              <input
+              <GlisseInput
+                size="md"
                 type="text"
                 value={baseUrl}
                 disabled={busy}
                 required={provider === "custom"}
-                onChange={(e) => setBaseUrl(e.target.value)}
+                onValueChange={setBaseUrl}
                 placeholder={
                   provider === "ollama"
                     ? "http://127.0.0.1:11434"
@@ -600,16 +600,16 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
                       ? t.aiFieldBaseUrlRequiredPlaceholder
                       : conn?.presets[provider]?.default_base_url || t.aiFieldBaseUrlOptional
                 }
-                className="field h-9 min-w-0 flex-1 bg-paper px-3 text-sm"
+                style={{ maxWidth: "none", flex: 1 }}
               />
               {provider === "ollama" && (
                 <Button
                   variant="secondary"
                   size="sm"
                   icon={Refresh}
-                  disabled={busy || ollamaLoading}
+                  loading={ollamaLoading}
+                  disabled={busy}
                   onClick={() => void handleFetchOllama()}
-                  className="h-9 bg-paper hover:bg-table-2"
                 >
                   {ollamaLoading ? t.aiOllamaFetching : t.aiOllamaFetchBtn}
                 </Button>
@@ -632,26 +632,22 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
                   {ollamaData.models.slice(0, 8).map((m) => {
                     const active = agentModel === m.name;
                     return (
-                      <button
+                      <Button
                         key={m.name}
-                        type="button"
+                        size="sm"
+                        variant={active ? "primary" : "secondary"}
                         onClick={() => {
                           setAgentModel(m.name);
                           setTriageModel(m.name);
                         }}
-                        className={`inline-flex h-7 items-center gap-1.5 rounded-chip px-2.5 text-xs transition-colors ${
-                          active
-                            ? "bg-ink text-white"
-                            : "bg-paper text-ink-2 hover:bg-table-2 hover:text-ink"
-                        }`}
                       >
                         <span>{m.name}</span>
                         {m.context_length_limit && (
-                          <span className={active ? "text-white/70" : "text-ink-3"}>
+                          <span className={active ? "opacity-75" : "text-ink-3"}>
                             {t.aiOllamaContextLimit(m.context_length_limit)}
                           </span>
                         )}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -662,24 +658,26 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
 
           {/* Dual models: Agent + Triage */}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-xs text-ink-2">
+            <label className="flex flex-col gap-1.5 text-xs text-ink-2">
               <span>{t.aiFieldAgentModel}</span>
-              <input
+              <GlisseInput
+                size="md"
                 type="text"
                 value={agentModel}
                 disabled={busy}
-                onChange={(e) => setAgentModel(e.target.value)}
-                className="field h-9 bg-paper px-3 text-sm"
+                onValueChange={setAgentModel}
+                style={{ maxWidth: "none", width: "100%" }}
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs text-ink-2">
+            <label className="flex flex-col gap-1.5 text-xs text-ink-2">
               <span>{t.aiFieldTriageModel}</span>
-              <input
+              <GlisseInput
+                size="md"
                 type="text"
                 value={triageModel}
                 disabled={busy}
-                onChange={(e) => setTriageModel(e.target.value)}
-                className="field h-9 bg-paper px-3 text-sm"
+                onValueChange={setTriageModel}
+                style={{ maxWidth: "none", width: "100%" }}
               />
             </label>
           </div>
@@ -690,12 +688,10 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 {provider === "custom" ? (
                   <label className="inline-flex cursor-pointer items-center gap-2 text-ink-2">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={isLocalFree}
                       disabled={busy}
-                      onChange={(e) => setIsLocalFree(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-ink"
+                      onCheckedChange={setIsLocalFree}
                     />
                     <span>{t.aiFieldLocalFree}</span>
                   </label>
@@ -717,54 +713,58 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
                 <div className="grid grid-cols-2 gap-2">
                   <label className="flex flex-col gap-1 text-xs text-ink-2">
                     <span>{t.aiFieldInputCost}</span>
-                    <input
+                    <GlisseInput
+                      size="sm"
                       type="number"
                       min="0"
                       step="any"
                       value={inputCost}
                       disabled={busy}
-                      onChange={(e) => setInputCost(e.target.value)}
+                      onValueChange={setInputCost}
                       placeholder="0.00"
-                      className="field h-8 bg-paper px-3 text-xs tabular-nums"
+                      style={{ maxWidth: "none", width: "100%" }}
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-2">
                     <span>{t.aiFieldOutputCost}</span>
-                    <input
+                    <GlisseInput
+                      size="sm"
                       type="number"
                       min="0"
                       step="any"
                       value={outputCost}
                       disabled={busy}
-                      onChange={(e) => setOutputCost(e.target.value)}
+                      onValueChange={setOutputCost}
                       placeholder="0.00"
-                      className="field h-8 bg-paper px-3 text-xs tabular-nums"
+                      style={{ maxWidth: "none", width: "100%" }}
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-2">
                     <span>{t.aiFieldTriageInputCost}</span>
-                    <input
+                    <GlisseInput
+                      size="sm"
                       type="number"
                       min="0"
                       step="any"
                       value={triageInputCost}
                       disabled={busy}
-                      onChange={(e) => setTriageInputCost(e.target.value)}
+                      onValueChange={setTriageInputCost}
                       placeholder="0.00"
-                      className="field h-8 bg-paper px-3 text-xs tabular-nums"
+                      style={{ maxWidth: "none", width: "100%" }}
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-2">
                     <span>{t.aiFieldTriageOutputCost}</span>
-                    <input
+                    <GlisseInput
+                      size="sm"
                       type="number"
                       min="0"
                       step="any"
                       value={triageOutputCost}
                       disabled={busy}
-                      onChange={(e) => setTriageOutputCost(e.target.value)}
+                      onValueChange={setTriageOutputCost}
                       placeholder="0.00"
-                      className="field h-8 bg-paper px-3 text-xs tabular-nums"
+                      style={{ maxWidth: "none", width: "100%" }}
                     />
                   </label>
                 </div>
@@ -826,7 +826,8 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
               <Button
                 variant="primary"
                 size="sm"
-                disabled={busy}
+                loading={testing}
+                disabled={saving || deleting}
                 onClick={() => void handleTestAndConnect()}
               >
                 {testing ? t.aiTestingBtn : t.aiTestAndConnectBtn}
@@ -834,16 +835,16 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={busy}
+                loading={saving}
+                disabled={testing || deleting}
                 onClick={() => void handleSaveOnly()}
-                className="bg-paper hover:bg-table-2"
               >
                 {saving ? t.aiSavingBtn : t.aiSaveBtn}
               </Button>
             </div>
 
             {conn?.configured && !confirmDeleteCred && (
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -882,7 +883,7 @@ export function AiConnectionBar({ open, onConnectionLoaded }: AiConnectionBarPro
                 <Button
                   variant="mark"
                   size="sm"
-                  disabled={busy}
+                  loading={deleting}
                   onClick={() => void handleDelete(true)}
                 >
                   {t.aiDeleteCredentialConfirmBtn}

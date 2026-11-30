@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Input as GlisseInput, Select as GlisseSelect } from "glisse";
 import { api, photoImageUrl, type DigestDimension, type PlanDetail } from "../api";
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   Icon,
   Loading,
@@ -103,6 +105,11 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
   const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
   const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
   const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [pendingRuleDecision, setPendingRuleDecision] = useState<{
+    ruleId: string;
+    decision: "accept" | "reject";
+    fallbackText: string;
+  } | null>(null);
 
   const sessionsQ = useQuery({
     queryKey: ["sessions"],
@@ -188,11 +195,11 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
     }
   }
 
-  async function handleDecideRule(ruleId: string, decision: "accept" | "reject", fallbackText: string) {
-    if (prefsDirty) {
-      const proceed = window.confirm(t.memoryUnsavedBeforeDecideConfirm);
-      if (!proceed) return;
-    }
+  async function executeDecideRule(
+    ruleId: string,
+    decision: "accept" | "reject",
+    fallbackText: string,
+  ) {
     setMemoryBusy(`rule:${ruleId}`);
     setMemoryError(null);
     setMemoryNotice(null);
@@ -216,6 +223,14 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
     } finally {
       setMemoryBusy(null);
     }
+  }
+
+  function handleDecideRule(ruleId: string, decision: "accept" | "reject", fallbackText: string) {
+    if (prefsDirty) {
+      setPendingRuleDecision({ ruleId, decision, fallbackText });
+      return;
+    }
+    void executeDecideRule(ruleId, decision, fallbackText);
   }
 
   const plans = (plansQ.data?.items ?? []).filter(
@@ -286,46 +301,48 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
         : undefined;
 
   const sessionSelect = (
-    <select
+    <GlisseSelect
+      size="md"
       value={sessionId}
-      onChange={(e) => setSessionId(e.target.value)}
+      onValueChange={setSessionId}
       aria-label={t.digestAllSessions}
-      className={`field ${sessionId ? "font-medium" : "text-ink-2"}`}
-    >
-      <option value="">{t.digestAllSessions}</option>
-      {sessions.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}
-        </option>
-      ))}
-    </select>
+      items={[
+        { value: "", label: t.digestAllSessions },
+        ...sessions.map((s) => ({ value: s.id, label: s.name })),
+      ]}
+    />
   );
 
   return (
-    <div className="mx-auto max-w-5xl px-6 pb-32 pt-12 sm:px-12">
-      <Tabs
-        value={activeTab}
-        onChange={onChangeTab}
-        items={[
-          { id: "digest", label: t.insightsTabDigest },
-          {
-            id: "trash",
-            label: t.insightsTabTrash,
-            count: activeTrashBatches > 0 ? activeTrashBatches : undefined,
-            attention: activeTrashBatches > 0,
-          },
-          { id: "traces", label: t.insightsTabTraces },
-          {
-            id: "memory",
-            label: t.insightsTabMemory,
-            count: memoryAttention ? memoryBadge : undefined,
-            attention: memoryAttention,
-          },
-        ]}
-      />
+    <div className="mx-auto max-w-5xl px-6 pb-32 pt-8 sm:px-12">
+      <div className="scrollbar-none overflow-x-auto py-0.5">
+        <Tabs
+          variant="segmented"
+          size="md"
+          ariaLabel={t.navRestore}
+          value={activeTab}
+          onChange={onChangeTab}
+          items={[
+            { id: "digest", label: t.insightsTabDigest },
+            {
+              id: "trash",
+              label: t.insightsTabTrash,
+              count: activeTrashBatches > 0 ? activeTrashBatches : undefined,
+              attention: activeTrashBatches > 0,
+            },
+            { id: "traces", label: t.insightsTabTraces },
+            {
+              id: "memory",
+              label: t.insightsTabMemory,
+              count: memoryAttention ? memoryBadge : undefined,
+              attention: memoryAttention,
+            },
+          ]}
+        />
+      </div>
 
       {activeTab === "digest" ? (
-        <div className="mt-12 flex flex-col gap-16">
+        <div className="mt-10 flex flex-col gap-16">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-baseline gap-4">
               <h1 className="text-lg font-semibold text-ink" title={t.digestSubtitle}>
@@ -349,7 +366,7 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                 onChange={(e) => setDateFrom(e.target.value)}
                 aria-label={t.searchDateFrom}
                 title={t.searchDateFrom}
-                className={`field ${dateFrom ? "" : "text-ink-2"}`}
+                className={`field h-8 rounded-full bg-black/[0.05] px-3 text-[13px] ${dateFrom ? "font-medium" : "text-ink-2"}`}
               />
               <span className="text-ink-3" aria-hidden="true">
                 –
@@ -360,11 +377,12 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                 onChange={(e) => setDateTo(e.target.value)}
                 aria-label={t.searchDateTo}
                 title={t.searchDateTo}
-                className={`field ${dateTo ? "" : "text-ink-2"}`}
+                className={`field h-8 rounded-full bg-black/[0.05] px-3 text-[13px] ${dateTo ? "font-medium" : "text-ink-2"}`}
               />
               {hasScopeFilters && (
                 <Button
                   variant="ghost"
+                  size="sm"
                   icon={Refresh}
                   onClick={() => {
                     setSessionId("");
@@ -612,12 +630,16 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
 
               <section className="flex flex-col gap-6">
                 <SectionTitle>{t.digestDimensionsTitle}</SectionTitle>
-                <Tabs
-                  size="sm"
-                  value={activeDim?.key ?? ""}
-                  onChange={setSelectedDim}
-                  items={digest.dimensions.map((dim) => ({ id: dim.key, label: dim.label }))}
-                />
+                <div className="scrollbar-none overflow-x-auto py-0.5">
+                  <Tabs
+                    variant="segmented"
+                    size="sm"
+                    ariaLabel={t.digestDimensionsTitle}
+                    value={activeDim?.key ?? ""}
+                    onChange={setSelectedDim}
+                    items={digest.dimensions.map((dim) => ({ id: dim.key, label: dim.label }))}
+                  />
+                </div>
                 {activeDim && (
                   <ul className="flex flex-col gap-8 pt-2">
                     {activeDim.buckets.map((b) => (
@@ -722,7 +744,8 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
               <Button
                 variant={memoryQ.data?.ready_to_consolidate ? "primary" : "secondary"}
                 icon={Sparkles}
-                disabled={memoryBusy !== null}
+                loading={memoryBusy === "consolidate"}
+                disabled={memoryBusy !== null && memoryBusy !== "consolidate"}
                 onClick={() => void handleConsolidate(false)}
               >
                 {memoryBusy === "consolidate" ? t.memoryConsolidating : t.memoryConsolidateBtn}
@@ -741,38 +764,42 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                   {proposed.length === 0 ? (
                     <p className="text-sm text-ink-3">{t.memoryProposedEmpty}</p>
                   ) : (
-                    <ul className="flex flex-col gap-8">
+                    <ul className="flex flex-col gap-6">
                       {proposed.map((rule) => {
                         const edited = ruleEdits[rule.rule_id] ?? rule.rule_text;
                         const isBusy = memoryBusy === `rule:${rule.rule_id}`;
                         return (
-                          <li key={rule.rule_id} className="flex flex-col gap-2">
+                          <li
+                            key={rule.rule_id}
+                            className="flex flex-col gap-3 rounded-[22px] bg-table/65 p-5"
+                          >
                             <div className="flex items-center gap-4 text-sm text-ink-3 tabular-nums">
                               <span>{rule.rule_id}</span>
                               <span>{t.memoryEvidenceCount(rule.evidence_ids.length)}</span>
                             </div>
-                            <input
-                              type="text"
+                            <GlisseInput
+                              size="lg"
                               value={edited}
-                              onChange={(e) =>
-                                setRuleEdits((prev) => ({ ...prev, [rule.rule_id]: e.target.value }))
+                              onValueChange={(next) =>
+                                setRuleEdits((prev) => ({ ...prev, [rule.rule_id]: next }))
                               }
                               aria-label={rule.rule_id}
-                              className="field h-12 w-full text-base"
+                              style={{ maxWidth: "none", width: "100%" }}
                             />
                             {rule.rationale && <p className="text-sm text-ink-2">{rule.rationale}</p>}
-                            <div className="flex items-center justify-end gap-2 pt-2">
+                            <div className="flex items-center justify-end gap-2 pt-1">
                               <Button
                                 variant="ghost"
                                 disabled={isBusy}
-                                onClick={() => void handleDecideRule(rule.rule_id, "reject", rule.rule_text)}
+                                onClick={() => handleDecideRule(rule.rule_id, "reject", rule.rule_text)}
                               >
                                 {t.memoryRejectBtn}
                               </Button>
                               <Button
                                 variant="primary"
-                                disabled={isBusy || !edited.trim()}
-                                onClick={() => void handleDecideRule(rule.rule_id, "accept", rule.rule_text)}
+                                loading={isBusy}
+                                disabled={!edited.trim()}
+                                onClick={() => handleDecideRule(rule.rule_id, "accept", rule.rule_text)}
                               >
                                 {t.memoryAcceptBtn}
                               </Button>
@@ -796,7 +823,8 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                         )}
                         <Button
                           variant="primary"
-                          disabled={memoryBusy === "save" || !prefsDirty}
+                          loading={memoryBusy === "save"}
+                          disabled={!prefsDirty}
                           onClick={() => void handleSavePreferences()}
                         >
                           {memoryBusy === "save" ? t.memorySaving : t.memorySaveBtn}
@@ -987,12 +1015,12 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
           ) : null}
         </div>
       ) : (
-        <div className="mt-12 flex flex-col gap-12">
+        <div className="mt-10 flex flex-col gap-8">
           <h1 className="text-lg font-semibold text-ink" title={t.insightsSubtitle}>
             {t.insightsTitle}
           </h1>
 
-          <div className="flex flex-col gap-12">
+          <div className="flex flex-col gap-6">
             {plansQ.isLoading ? (
               <Loading label={t.loading} />
             ) : plans.length === 0 ? (
@@ -1011,7 +1039,10 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                   return { text: t.verifierTrashBadgeRules, title: undefined, accent: false };
                 })();
                 return (
-                  <article key={plan.id} className="intent flex flex-col gap-6">
+                  <article
+                    key={plan.id}
+                    className="intent flex flex-col gap-5 rounded-[24px] bg-table/65 p-6 transition-colors duration-200 hover:bg-table"
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -1058,7 +1089,7 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                           <Button
                             variant="primary"
                             icon={RotateLeft}
-                            disabled={busyKey === plan.id}
+                            loading={busyKey === plan.id}
                             onClick={() => void handleRestoreBatch(plan)}
                           >
                             {t.restoreAll}
@@ -1114,7 +1145,7 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
                                 <Button
                                   variant="secondary"
                                   size="sm"
-                                  disabled={busyKey === `${plan.id}:${item.photo_id}`}
+                                  loading={busyKey === `${plan.id}:${item.photo_id}`}
                                   onClick={() => void handleRestorePhoto(plan.id, item.photo_id)}
                                 >
                                   {t.restoreSingle}
@@ -1132,6 +1163,26 @@ export function InsightsView({ activeTab, onChangeTab }: InsightsViewProps) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingRuleDecision !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRuleDecision(null);
+        }}
+        title={t.memoryEditorTitle}
+        description={t.memoryUnsavedBeforeDecideConfirm}
+        confirmLabel={
+          pendingRuleDecision?.decision === "reject" ? t.memoryRejectBtn : t.memoryAcceptBtn
+        }
+        cancelLabel={t.modalCancel}
+        destructive={pendingRuleDecision?.decision === "reject"}
+        onConfirm={() => {
+          if (!pendingRuleDecision) return;
+          const next = pendingRuleDecision;
+          setPendingRuleDecision(null);
+          void executeDecideRule(next.ruleId, next.decision, next.fallbackText);
+        }}
+      />
 
       <NoticeDock>
         {activeTab === "trash" && notice && (
