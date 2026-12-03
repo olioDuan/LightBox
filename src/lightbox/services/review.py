@@ -126,6 +126,8 @@ class PhotoListItem:
     preview_h: int | None = None
     face_count: int = 0
     seq_no: int = 1
+    sharp_z: float | None = None
+    scene_tag: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -745,6 +747,8 @@ class ReviewService:
                     preview_h=p.preview_h,
                     face_count=int(m.face_count or 0) if m is not None else 0,
                     seq_no=seq_by_photo.get(p.id, 1),
+                    sharp_z=m.sharp_z if m is not None else None,
+                    scene_tag=m.scene_tag if m is not None else None,
                 )
             )
 
@@ -752,6 +756,16 @@ class ReviewService:
             items.sort(key=lambda it: (it.confidence, it.rel_dir, it.stem))
         elif sort == "name":
             items.sort(key=lambda it: (it.rel_dir, it.stem, it.photo_id))
+        elif sort == "sharpness":
+            items.sort(
+                key=lambda it: (
+                    it.sharp_z is None,
+                    -(it.sharp_z or 0.0),
+                    it.rel_dir,
+                    it.stem,
+                    it.photo_id,
+                )
+            )
 
         return items[offset : offset + max(1, limit)]
 

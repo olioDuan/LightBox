@@ -209,7 +209,7 @@ class PathBoundaryHook:
         for sess in ctx.services.review.list_sessions():
             roots.append(Path(os.path.realpath(sess.root_path)))
         for plan in ctx.services.plan.list_plans():
-            if plan.quarantine_dir:
+            if plan.quarantine_dir and plan.status in {"approved", "applying", "applied", "reverted"}:
                 roots.append(Path(os.path.realpath(plan.quarantine_dir)))
         return roots
 
@@ -237,8 +237,12 @@ class PathBoundaryHook:
                     f"Camera card directory (DCIM/) is read-only: {real}",
                     hook_name=self.name,
                 )
-            # `scan_folder` registers new roots; other tools must stay within registered/authorized dirs
-            if spec.name != "scan_folder":
+            # A custom MCP draft records a proposed destination without writing to it.
+            # Same-volume checks and explicit approval apply before any files move.
+            is_mcp_draft_destination = (
+                spec.name == "create_plan" and key == "custom_dir" and ctx.surface.startswith("mcp:")
+            )
+            if spec.name != "scan_folder" and not is_mcp_draft_destination:
                 allowed = self._allowed_roots(ctx)
                 if not any(_is_within(real, root) for root in allowed):
                     return HookResult.deny(

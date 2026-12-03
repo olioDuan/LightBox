@@ -14,7 +14,7 @@ from typing import Any
 import anyio
 import mcp.types as types
 import pytest
-from mcp.client.session import ClientSession
+from mcp.client.session import ClientRequestContext, ClientSession, ElicitationFnT
 from mcp.shared.memory import create_client_server_memory_streams
 from PIL import Image
 from starlette.testclient import TestClient
@@ -50,6 +50,8 @@ EXPECTED_TOOL_NAMES: set[str] = {
 @asynccontextmanager
 async def _open_memory_mcp_client(
     bundle: LightboxMCPBundle,
+    *,
+    elicitation_callback: ElicitationFnT | None = None,
 ) -> AsyncIterator[ClientSession]:
     async with create_client_server_memory_streams() as (client_streams, server_streams):
         client_read, client_write = client_streams
@@ -64,7 +66,9 @@ async def _open_memory_mcp_client(
                 init_opts,
                 True,
             )
-            async with ClientSession(client_read, client_write) as session:
+            async with ClientSession(
+                client_read, client_write, elicitation_callback=elicitation_callback
+            ) as session:
                 await session.initialize()
                 try:
                     yield session
@@ -178,6 +182,17 @@ def test_mcp_in_memory_full_contract_and_approval_gate(
             page1_data = _parse_first_json(page1)
             assert len(page1_data["items"]) == 3
             assert page1_data["next_cursor"] == "3"
+
+            shortlist = await client.call_tool(
+                "lightbox_list_photos",
+                {"session_id": session_id, "bucket": "normal", "sort": "sharpness", "limit": 8},
+            )
+            assert not shortlist.is_error
+            candidates = _parse_first_json(shortlist)["items"]
+            assert 0 < len(candidates) <= 8
+            scores = [item["sharp_z"] for item in candidates if item["sharp_z"] is not None]
+            assert scores
+            assert scores == sorted(scores, reverse=True)
 
             first_photo_id = str(page1_data["items"][0]["photo_id"])
 
@@ -320,6 +335,71 @@ def test_mcp_in_memory_full_contract_and_approval_gate(
             restored_data = _parse_first_json(restored)
             assert restored_data["restored_count"] == len(plan_items)
             assert all(f.is_file() for f in src_files)
+
+    asyncio.run(_run())
+
+
+def test_mcp_quarantine_to_custom_dir_with_chat_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for env_var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.setattr("lightbox.models.secrets._read_from_keyring", lambda _var: None)
+
+    paths = get_app_paths(tmp_path / "home")
+    shoot_dir = tmp_path / "shoot"
+    destination = tmp_path / "desktop" / "blurred-portraits"
+    build_demo_dataset(shoot_dir)
+    bundle = create_mcp_server(app_paths=paths, auto_start_ui=False)
+    confirmations: list[str] = []
+    photo_count = 0
+
+    async def elicit(
+        _context: ClientRequestContext, params: types.ElicitRequestParams
+    ) -> types.ElicitResult:
+        confirmations.append(params.message)
+        if len(confirmations) == 1:
+            return types.ElicitResult(action="decline")
+        return types.ElicitResult(
+            action="accept", content={"confirm": True, "photo_count": photo_count}
+        )
+
+    async def _run() -> None:
+        nonlocal photo_count
+        async with _open_memory_mcp_client(bundle, elicitation_callback=elicit) as client:
+            scan = await client.call_tool(
+                "lightbox_scan_folder", {"folder_path": str(shoot_dir), "wait_seconds": 30}
+            )
+            assert not scan.is_error
+            session_id = _parse_first_json(scan)["session_id"]
+
+            draft = await client.call_tool(
+                "lightbox_create_plan", {"session_id": session_id, "custom_dir": str(destination)}
+            )
+            assert not draft.is_error, draft.content
+            plan = _parse_first_json(draft)
+            plan_id = plan["plan_id"]
+            photo_count = plan["count"]
+            assert photo_count > 0
+            assert Path(plan["quarantine_dir"]).parent == destination
+            assert not destination.exists()
+
+            declined = await client.call_tool("lightbox_apply_plan", {"plan_id": plan_id})
+            assert declined.is_error
+            assert not destination.exists()
+
+            applied = await client.call_tool("lightbox_apply_plan", {"plan_id": plan_id})
+            assert not applied.is_error, applied.content
+            result = _parse_first_json(applied)
+            assert result["moved_count"] == photo_count
+            assert Path(result["quarantine_dir"]).parent == destination
+            assert len(confirmations) == 2
+            assert all(str(destination) in message for message in confirmations)
+            assert not paths.server_lock_file.exists()
+
+            restored = await client.call_tool("lightbox_restore_plan", {"plan_id": plan_id})
+            assert not restored.is_error
+            assert _parse_first_json(restored)["restored_count"] == photo_count
 
     asyncio.run(_run())
 

@@ -20,7 +20,7 @@ Lightbox supports two photo culling entry points. Always route by user input:
 - **Four Hard Rules for Local Folder Operations**:
   1. **Scan via MCP first**: Always call `lightbox_scan_folder` first for local photo directories. Never write ad-hoc Shell/Python scripts to walk photo folders or feed an entire folder of images into model context. *(Scoped to local folders only — never blocks Mode A direct chat uploads.)*
   2. **Read preferences first**: Before subjective culling on a local session, read `lightbox://memory/preferences`.
-  3. **Respect context budget (`> 8` photos → Web UI)**: For manual visual verification of more than 8 photos, direct the user to open the tokenless `review_url` in the local LightBox Web UI instead of calling `lightbox_get_photo` repeatedly.
+  3. **Respect context budget**: Shortlist across the full folder using scan metrics, search, and similarity, then visually verify up to 8 candidates in chat. If more candidates still need visual checks, present the verified results and offer the tokenless `review_url`. For chat-only requests, keep the result in chat and state what remains uncertain.
   4. **Never hard-delete or manually move photos**: Never run `rm` or `mv` on user photo directories. Always draft an immutable plan via `lightbox_create_plan`, obtain explicit human approval (tokenless `approve_url` in Web UI, MCP Elicitation, or interactive `lightbox approve <plan_id>`), apply via `lightbox_apply_plan`, and remember all moves are reversible via `lightbox_restore_plan`.
 
 ---

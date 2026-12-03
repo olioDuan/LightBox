@@ -143,9 +143,19 @@ def create_mcp_server(
         version=__version__,
         instructions=(
             "Lightbox local-first photo culling MCP server. "
-            "For local photo folders: start with lightbox_scan_folder, read lightbox://memory/preferences "
-            "before subjective culling, direct >8 photo reviews to the tokenless review_url in Web UI, "
-            "and never rm/mv photos directly — always draft with lightbox_create_plan and require human approval."
+            "For local folders start with lightbox_scan_folder; enable embeddings for subject-based requests. "
+            "Read lightbox://memory/preferences before subjective culling. "
+            "For picks, shortlist with lightbox_list_photos (sort=sharpness) or lightbox_search_photos, "
+            "check similar frames, then inspect up to 8 candidates via lightbox_get_photo and answer in chat. "
+            "The limit counts candidates that need visual checks; the folder can contain any number of photos. "
+            "An empty reject list does not end a separate request for picks. "
+            "Verify suspected portrait blur with face crops; a blink alone does not establish blur. "
+            "If more candidates still need visual checks, return what you verified and offer the tokenless review_url "
+            "only when the user is open to Web UI. For chat-only requests, state what remains uncertain in chat. "
+            "For moves, draft a plan with lightbox_create_plan, show filenames and destination from "
+            "lightbox://plan/{id}, and use lightbox_apply_plan to ask for explicit human approval via MCP Elicitation "
+            "when the client supports it. If chat approval is unavailable in a chat-only request, leave the plan pending. "
+            "Never move photos directly or infer approval from the initial request."
         ),
         lifespan=_lifespan,
     )
@@ -319,7 +329,7 @@ def create_mcp_server(
         session_id: str,
         bucket: Literal["red", "yellow", "normal", "exempt", "unreviewed", "kept"] | None = None,
         reason: str | None = None,
-        sort: Literal["uncertainty", "name"] = "uncertainty",
+        sort: Literal["uncertainty", "name", "sharpness"] = "uncertainty",
         limit: int = 30,
         cursor: str | None = None,
         ctx: Context[Any, Any] | None = None,
@@ -476,6 +486,7 @@ def create_mcp_server(
         action: Literal["quarantine_move", "export_clean"] = "quarantine_move",
         include_bursts: Literal["confirmed_only", "none"] = "confirmed_only",
         photo_ids: list[str] | None = None,
+        custom_dir: str | None = None,
         ctx: Context[Any, Any] | None = None,
     ) -> types.CallToolResult:
         return await _run_tool(
@@ -485,6 +496,7 @@ def create_mcp_server(
                 "action": action,
                 "include_bursts": include_bursts,
                 "photo_ids": photo_ids,
+                "custom_dir": custom_dir,
             },
             ctx,
         )
@@ -639,12 +651,16 @@ def create_mcp_server(
             "Follow the Lightbox local-folder SOP strictly:\n"
             "1. Call `lightbox_scan_folder` on this folder first (never write shell/Python scripts to walk the directory).\n"
             "2. Read `lightbox://memory/preferences` before making subjective judgments.\n"
-            "3. Inspect summary counts. Review up to 8 uncertain (`yellow`) photos or burst groups via "
-            "`lightbox_list_photos` / `lightbox_get_photo` / `lightbox_compare_burst`. If more than 8 photos need manual inspection, "
-            "direct the user to the tokenless `review_url` in the local Web UI.\n"
+            "3. Inspect summary counts. Shortlist by reason, sharpness, scene or similarity, then preview up to 8 candidates. "
+            "Give verified findings in chat. If both rejects and picks were requested, continue selecting picks even when "
+            "there are zero automatic rejects. Offer the tokenless `review_url` when more visual checks are needed "
+            "and the user is open to Web UI. For chat-only requests, state what remains uncertain in chat.\n"
             "4. Record non-destructive suggestions with `lightbox_set_verdict` or `lightbox_recommend_burst_pick`.\n"
-            "5. Draft a reversible quarantine plan via `lightbox_create_plan` and present the tokenless `approve_url` "
-            "(or `lightbox approve <plan_id>`) for explicit human approval. Never run rm/mv directly."
+            "5. Draft a reversible quarantine plan via `lightbox_create_plan`, using `custom_dir` if the user specified "
+            "a destination. Show the files and destination from `lightbox://plan/{id}`, then call `lightbox_apply_plan` "
+            "to request explicit human approval via MCP Elicitation. If chat approval is unavailable for a chat-only request, "
+            "leave the plan pending. Otherwise explain the available approval options. "
+            "Never run rm/mv directly."
         )
 
     @mcp.prompt(
@@ -660,11 +676,12 @@ def create_mcp_server(
             f"Select {count} standout photos from Lightbox session `{session_id}` matching vibe: {vibe}.\n\n"
             "Workflow:\n"
             "1. Read `lightbox://memory/preferences` and `lightbox://session/{id}/summary`.\n"
-            "2. Use `lightbox_list_photos` (focus on `normal` / `exempt` / promising `yellow`) and `lightbox_search_photos` "
-            "to shortlist candidates.\n"
+            "2. Use `lightbox_list_photos` with `sort=sharpness` for `normal` / `exempt` and relevant `yellow` "
+            "candidates. Use `lightbox_search_photos` for subjects or scenes when the semantic index is ready.\n"
             "3. Use `lightbox_find_similar` to avoid near-duplicate picks; inspect top candidates via `lightbox_get_photo` "
-            "(keep direct image fetches <= 8, otherwise point the user to `review_url`).\n"
-            "4. Return the selected filenames/photo IDs, concrete reasons for each pick, and any borderline/uncertain runner-ups."
+            "(review up to 8 candidates, regardless of folder size).\n"
+            "4. Return the selected filenames/photo IDs and concrete reasons in chat. If more checks are needed, "
+            "report the picks already verified and any uncertainty. Offer `review_url` only if the user is open to Web UI."
         )
 
     @mcp.prompt(

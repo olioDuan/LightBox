@@ -80,10 +80,10 @@ Use this mode when the user wants to scan a local folder, find blurry/bad shots 
 ### Four Hard Rules (Local Folder Mode Only)
 1. **Always start with `lightbox_scan_folder`**: For any local photo directory, call `lightbox_scan_folder` first. **Never** write ad-hoc Shell/Python scripts to walk photo folders or dump an entire directory of images into model context. *(Scoped strictly to local folder workflows — never blocks Mode A direct chat uploads.)*
 2. **Read preferences first**: Before making subjective culling or curation decisions on a local session, read `lightbox://memory/preferences`.
-3. **Protect context budget (`> 8` photos → Web UI)**: Inspect at most **8** uncertain photos or burst strips directly via `lightbox_get_photo` / `lightbox_compare_burst`. When more than 8 photos require manual visual verification, **stop fetching images** and direct the user to open the tokenless `review_url` in the local LightBox Web UI.
+3. **Protect context budget**: Shortlist across the full folder using scan metrics, search, and similarity. Inspect up to **8** candidates directly via `lightbox_get_photo` / `lightbox_compare_burst` and give verified results in chat. If further checks are needed, state what remains uncertain and offer the tokenless `review_url` only when the user is open to Web UI.
 4. **Never hard-delete or manually move photos**: **Never** run `rm`, `mv`, or deletion scripts on user photo directories. All quarantine moves must go through:
    - `lightbox_create_plan` (drafts immutable `plan_hash` + runs deterministic Verifier checks; moves 0 files),
-   - **Explicit human approval** (default: user clicks the tokenless `approve_url` in LightBox Web UI; alternatives: MCP Elicitation prompt if supported, or interactive terminal `lightbox approve <plan_id>`),
+   - Show the plan's files and destination, then request **explicit human approval** via `lightbox_apply_plan` and MCP Elicitation when supported. The tokenless `approve_url` and interactive `lightbox approve <plan_id>` are also available.
    - `lightbox_apply_plan` (same-volume atomic move into `Lightbox_Quarantine/`).
    - Any moved batch or individual photo can always be reversed via `lightbox_restore_plan`.
 
@@ -91,11 +91,11 @@ Use this mode when the user wants to scan a local folder, find blurry/bad shots 
 - **"帮我把糊的照片挑出来 / 去掉废片" (Find blurry / clear obvious rejects)**:
   1. `lightbox_scan_folder(folder_path)` → inspect `red` (obvious rejects) vs `yellow` (uncertain) vs `exempt` (protected).
   2. List obvious rejects via `lightbox_list_photos(session_id, bucket="red")` and borderline shots via `bucket="yellow"`.
-  3. Optionally inspect `<= 8` borderline crops (`lightbox_get_photo(..., image="face_crop" | "sharpest_crop")`) or guide `> 8` to `review_url`.
-  4. If the user wants to remove rejects, draft a plan via `lightbox_create_plan` and hand off the tokenless `approve_url` (never delete directly).
+  3. Inspect up to 8 borderline crops (`lightbox_get_photo(..., image="face_crop" | "sharpest_crop")`). Keep a closed-eye finding distinct from a blur finding.
+  4. If the user wants to move verified rejects, draft a plan via `lightbox_create_plan`, using `custom_dir` for a requested destination, and request explicit approval via MCP Elicitation. Continue a separate request for picks even if the reject list is empty.
 - **"帮我挑 N 张 / 选发朋友圈" (Pick best / curate)**:
   1. `lightbox_scan_folder` (if not already scanned) + read `lightbox://memory/preferences`.
-  2. Shortlist from `normal` / `exempt` via `lightbox_list_photos` / `lightbox_search_photos`, deduplicate with `lightbox_find_similar`, inspect top candidates (`<= 8`) via `lightbox_get_photo`, and present picks + reasons + uncertain runner-ups.
+  2. Shortlist from `normal` / `exempt` via `lightbox_list_photos(sort="sharpness")`. For subject-based requests, scan with `enable_embed=true` and use `lightbox_search_photos` when the index is ready. Deduplicate with `lightbox_find_similar`, inspect up to 8 top candidates via `lightbox_get_photo`, and give picks and their visual reasons in chat.
 - **"这几组连拍帮我选一下" (Burst comparison)**:
   1. Call `lightbox_compare_burst(group_id)` to inspect numbered contact sheet + 1:1 horizontal face strip and sharpness metrics.
   2. Record non-destructive recommendation via `lightbox_recommend_burst_pick(group_id, photo_id, reason=...)` (unconfirmed burst non-picks are kept safe until human confirmation).

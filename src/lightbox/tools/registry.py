@@ -239,9 +239,9 @@ class ListPhotosInput(BaseModel):
         description="Optional bucket filter.",
     )
     reason: str | None = Field(default=None, description="Optional reason code filter.")
-    sort: Literal["uncertainty", "name"] = Field(
+    sort: Literal["uncertainty", "name", "sharpness"] = Field(
         default="uncertainty",
-        description="Sort order; default ascending confidence (most uncertain first).",
+        description="Sort by lowest confidence, name, or highest calibrated sharpness first.",
     )
     limit: int = Field(default=30, ge=1, le=30, description="Page size (max 30 for compact handles).")
     cursor: str | None = Field(default=None, description="Opaque pagination cursor from previous response.")
@@ -325,6 +325,11 @@ class CreatePlanInput(BaseModel):
     photo_ids: list[str] | None = Field(
         default=None,
         description="Optional explicit photo IDs; omitted drafts all eligible obvious rejects.",
+    )
+    custom_dir: str | None = Field(
+        default=None,
+        min_length=1,
+        description="User-requested absolute or home-relative parent directory for reversible quarantine.",
     )
 
 
@@ -619,6 +624,9 @@ def _handle_list_photos(ctx: ToolContext, args: ListPhotosInput) -> ToolExecutio
                 "burst_id": it.burst_id,
                 "decision_version": it.decision_version,
                 "is_protected": it.is_protected,
+                "face_count": it.face_count,
+                "sharp_z": it.sharp_z,
+                "scene_tag": _format_meta(ctx, it.scene_tag),
             }
         )
     resp_data: dict[str, Any] = {
@@ -1068,13 +1076,30 @@ def _handle_create_plan(ctx: ToolContext, args: CreatePlanInput) -> ToolExecutio
             "Clean privacy export plans (`export_clean`) are an optional module activated in T16."
         )
 
+    custom_dir = None
+    if args.custom_dir is not None:
+        try:
+            custom_dir = Path(args.custom_dir).expanduser()
+        except RuntimeError as exc:
+            return ToolExecutionResult.error(str(exc))
+        if not custom_dir.is_absolute():
+            return ToolExecutionResult.error("custom_dir must be an absolute or home-relative path.")
+
+    strategy = "custom" if custom_dir is not None else None
     try:
         if args.photo_ids is not None:
-            draft = ctx.services.plan.create_plan(args.session_id, args.photo_ids)
+            draft = ctx.services.plan.create_plan(
+                args.session_id,
+                args.photo_ids,
+                strategy=strategy,
+                custom_dir=custom_dir,
+            )
         else:
             draft = ctx.services.plan.draft_obvious_rejects(
                 args.session_id,
                 include_confirmed_burst_non_picks=(args.include_bursts == "confirmed_only"),
+                strategy=strategy,
+                custom_dir=custom_dir,
             )
     except (PlanError, SafeFSError, ValueError) as exc:
         return ToolExecutionResult.error(str(exc))
@@ -1085,6 +1110,8 @@ def _handle_create_plan(ctx: ToolContext, args: CreatePlanInput) -> ToolExecutio
     draft = IndependentVerifier(ctx.services).verify_and_finalize_draft_sync(
         args.session_id,
         draft,
+        strategy=strategy,
+        custom_dir=custom_dir,
     )
 
     if draft.plan is None:
@@ -1633,7 +1660,8 @@ def _build_default_specs() -> list[ToolSpec]:
             mcp_name="lightbox_list_photos",
             description=(
                 "List compact photo handles for a session with bucket/reason filtering and cursor pagination "
-                "(limit <= 30, default sorted by uncertainty ascending)."
+                "(limit <= 30). Use sort=sharpness to shortlist candidates for visual curation. "
+                "Returns face count, calibrated sharpness, and scene tag when available."
             ),
             risk_level="READ",
             agent_allowed=True,
@@ -1744,7 +1772,8 @@ def _build_default_specs() -> list[ToolSpec]:
             mcp_name="lightbox_create_plan",
             description=(
                 "Draft an immutable quarantine execution plan bound to plan_hash and run deterministic Verifier checks. "
-                "Never moves files; returns a tokenless approve_url for human review."
+                "Use custom_dir for a user-specified quarantine parent. Drafting moves zero files. "
+                "Review the plan details and call lightbox_apply_plan for human approval via MCP Elicitation."
             ),
             risk_level="ANNOTATE",
             agent_allowed=True,
@@ -1759,7 +1788,8 @@ def _build_default_specs() -> list[ToolSpec]:
             mcp_name="lightbox_apply_plan",
             description=(
                 "Execute an approved same-volume quarantine move plan via SafeFS. "
-                "Strictly requires prior human approval (Web UI approval, MCP Elicitation, or 6-digit CLI code)."
+                "Calling without a code requests explicit human approval via MCP Elicitation if supported. "
+                "Existing Web UI approval and 6-digit CLI codes are also accepted."
             ),
             risk_level="MOVE",
             agent_allowed=False,
