@@ -1,4 +1,4 @@
-"""Step 4 unit tests: desktop launcher, lazy webview import, log redirection, ownership, lifecycle & PID-safe healing."""
+"""Unit tests for desktop launcher, lazy webview import, log redirection, ownership, lifecycle & PID-safe healing."""
 
 from __future__ import annotations
 

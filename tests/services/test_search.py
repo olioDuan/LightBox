@@ -1,4 +1,4 @@
-"""Tests for T11 SigLIP 2 local vector indexing, zero-text-tower scene tagging, filtered search, and find_similar."""
+"""Tests for SigLIP 2 local vector indexing, zero-text-tower scene tagging, filtered search, and find_similar."""
 
 from __future__ import annotations
 

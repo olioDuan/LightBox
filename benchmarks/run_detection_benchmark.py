@@ -1,4 +1,4 @@
-"""Standalone E1 deterministic engine evaluation runner & CI gate (SPEC §11.2)."""
+"""Standalone synthetic detection benchmark runner and accuracy gate."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from lightbox.services.synth import (
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run Lightbox E1 synthetic detection CI gate.")
+    parser = argparse.ArgumentParser(description="Run the LightBox synthetic detection accuracy benchmark.")
     parser.add_argument("--sensitivity", choices=("conservative", "standard"), default="conservative")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--workers", type=int, default=1)

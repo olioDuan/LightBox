@@ -1,4 +1,4 @@
-"""Step 2 API & service tests: verifiable probes, error mapping, SQLite state derivation, Ollama, and MCP safety."""
+"""API & service tests for verifiable AI provider probes, error mapping, SQLite state derivation, Ollama, and MCP safety."""
 
 from __future__ import annotations
 

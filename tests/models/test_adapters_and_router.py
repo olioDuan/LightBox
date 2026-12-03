@@ -1,4 +1,4 @@
-"""Unit tests for Anthropic 5.5 / OpenAI-compat adapters, secrets, image sanitization, and ModelRouter (PLAN T10)."""
+"""Unit tests for Anthropic / OpenAI-compat adapters, secrets, image sanitization, and ModelRouter."""
 
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ def test_anthropic_55_wire_constraints_exif_stripping_and_refusal() -> None:
     assert len(captured_bodies) == 2
     wire = captured_bodies[0]
 
-    # SPEC §6.1 / PLAN T10 hard constraints:
+    # Image sanitization constraints:
     assert wire["output_config"]["effort"] == "low"
     assert wire["output_config"]["format"]["type"] == "json_schema"
     assert wire["output_config"]["format"]["schema"]["additionalProperties"] is False

@@ -1,4 +1,4 @@
-"""T04 unit tests: ingest scanning, atomic pairing, content_fp invariance, ExifTool fallback, and preview cache."""
+"""Unit tests for ingest scanning, atomic pairing, content_fp invariance, ExifTool fallback, and preview cache."""
 
 from __future__ import annotations
 
@@ -387,7 +387,7 @@ def test_raw_embedded_preview_without_orientation_rotates_via_fallback_orientati
 
 
 def test_exiftool_pool_timeout_and_batch_chunking(tmp_path: Path) -> None:
-    """Review #4 & T04.5 regression: hung ExifTool times out cleanly; extract_batch chunks calls."""
+    """Regression: hung ExifTool times out cleanly; extract_batch chunks calls."""
     # 1. Fake hanging exiftool script that ignores stdin and sleeps
     hanging_script = tmp_path / "fake_hang_exiftool"
     hanging_script.write_text(

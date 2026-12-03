@@ -1,4 +1,4 @@
-"""Unit & integration tests for the T14 text-rule memory loop (SPEC §7.6, PLAN T14)."""
+"""Unit & integration tests for the text-rule preference memory loop."""
 
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ def test_memory_proposed_never_leaks_and_accepted_injects_everywhere(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T14 core acceptance: proposed rules NEVER enter prompts; accepted rules appear in preferences.md, Agent, VLM, and MCP."""
+    """Proposed rules never enter prompts; accepted rules appear in preferences.md, Agent, VLM, and MCP."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)
@@ -267,7 +267,7 @@ def test_manual_preferences_edit_takes_effect_and_zero_llm_engine_is_unaffected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T14 acceptance: manual edit to preferences.md activates immediately; zero-LLM engine stays untouched."""
+    """Manual edit to preferences.md activates immediately; zero-LLM engine stays untouched."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)

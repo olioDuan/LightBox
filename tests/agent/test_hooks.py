@@ -1,4 +1,4 @@
-"""Unit tests for code-level HookRegistry and all 6 built-in governance hooks (SPEC §7.4, PLAN T12)."""
+"""Unit tests for code-level HookRegistry and all 6 built-in governance hooks."""
 
 from __future__ import annotations
 

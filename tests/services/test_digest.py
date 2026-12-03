@@ -1,4 +1,4 @@
-"""T17 tests: Shooting Digest service, SQL GROUP BY slices, ToolRegistry agent-only tool, and REST API."""
+"""Tests for Shooting Digest service, SQL GROUP BY slices, ToolRegistry agent-only tool, and REST API."""
 
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def _seed_photo(
 
 
 def test_digest_strictly_separates_tech_reject_from_burst_cull(tmp_path: Path) -> None:
-    """PLAN T17 acceptance: 10 sharp burst (1 pick) + 3 camera-shake blur -> tech=3/13, burst=9/13."""
+    """10 sharp burst frames (1 pick) + 3 camera-shake blur -> tech=3/13, burst=9/13."""
     with LightboxServices.open(tmp_path / "home") as svcs:
         _seed_session(svcs, session_id="s1", name="Street Walk", root_path="/shoots/s1")
         ts = datetime(2026, 6, 1, 18, 0, tzinfo=UTC).timestamp()

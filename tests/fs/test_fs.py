@@ -1,4 +1,4 @@
-"""T03 unit tests: SafeFS invariants, atomic quarantine/restore roundtrip, optimistic lock, and crash recovery."""
+"""Unit tests for SafeFS invariants, atomic quarantine/restore roundtrip, optimistic lock, and crash recovery."""
 
 from __future__ import annotations
 

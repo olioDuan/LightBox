@@ -1,4 +1,4 @@
-"""T02 unit tests: SQLite WAL/migrations, effective verdicts, decision_version, and VectorIndex."""
+"""Unit tests for SQLite WAL/migrations, effective verdicts, decision_version, and VectorIndex."""
 
 from __future__ import annotations
 
@@ -337,7 +337,7 @@ def test_migration_002_exif_metrics_faces_and_protection_version_bump() -> None:
         repo = LightboxRepository(db)
         _seed_photo(repo, "p1")
 
-        # Round-trip new T04.5 ExifRecord fields
+        # Round-trip extended ExifRecord fields
         repo.upsert_exif(
             ExifRecord(
                 photo_id="p1",

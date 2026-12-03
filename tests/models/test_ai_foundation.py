@@ -1,4 +1,4 @@
-"""Step 1 unit tests: atomic config_io, DB migration 006 upgrade & job resume, bound secrets, Router guardrails, and `[ai]` routing."""
+"""Unit tests for atomic config_io, DB migration 006 upgrade & job resume, bound secrets, Router guardrails, and `[ai]` routing."""
 
 from __future__ import annotations
 

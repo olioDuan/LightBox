@@ -12,7 +12,7 @@ description: >-
   full local folders, RAW files, and reversible batch quarantine.
 ---
 
-# Lightbox Photo Culling (`lightbox-cull`)
+# LightBox Photo Culling (`lightbox-cull`)
 
 Help photographers understand, clean up, and select from their photos — whether they uploaded a handful of shots directly in chat or pointed you at a local folder of thousands of RAWs.
 
@@ -55,7 +55,7 @@ Photographers ask many different questions about a batch or folder of photos. Id
 
 ## Mode A: Zero-Install Chat Review (Direct Image Uploads)
 
-Use this mode whenever photos are attached in the conversation. It works on any client supporting Skills + image input, with zero external setup and no dependency on T10 or T13.
+Use this mode whenever photos are attached in the conversation. It works on any client supporting Skills + image input, with zero external setup.
 
 ### Workflow
 1. **Identify every photo unambiguously**: Use the exact filename if visible, and/or the 1-based upload index (`#1`, `#2`, or `#2 (IMG_4821.JPG)`). If filenames are hidden, pair `#N` with a short 3–5 word visual cue so the user never has to guess which photo you mean.

@@ -1,4 +1,4 @@
-# Lightbox Photo Culling Rubric (`culling_rubric.md`)
+# LightBox Photo Culling Rubric (`culling_rubric.md`)
 
 Use this rubric directly when evaluating uploaded photos in chat (**Mode A — Zero-Install**) and when reviewing crops or burst strips from local sessions (**Mode B — LightBox MCP**).
 

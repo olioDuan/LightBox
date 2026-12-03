@@ -1,4 +1,4 @@
-"""Contract & ground-truth culling tests for the dual-mode `lightbox-cull` Skill, AGENTS.md, and CLI fallback (PLAN T09)."""
+"""Contract & ground-truth culling tests for the dual-mode `lightbox-cull` Skill, AGENTS.md, and CLI fallback."""
 
 from __future__ import annotations
 

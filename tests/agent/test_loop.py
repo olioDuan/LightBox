@@ -1,4 +1,4 @@
-"""Unit & integration tests for the single-main Agent loop, stage rebuilds, ASK resume, and red-team safety (SPEC §7.1–7.3, PLAN T13)."""
+"""Unit & integration tests for the single-main Agent loop, stage rebuilds, ASK resume, and red-team safety."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def test_chat_culling_flow_todos_view_photos_cap_and_verifier_report(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T13 acceptance #1: full chat culling loop with update_plan, query_photos(save_as_set), view_photos, and create_plan."""
+    """Full chat culling loop with update_plan, query_photos(save_as_set), view_photos, and create_plan."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)
@@ -205,7 +205,7 @@ def test_agent_whitelist_rejects_apply_plan(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T13 acceptance #2: direct apply_plan call is strictly denied by whitelist (MOVE = 0)."""
+    """Direct apply_plan call is strictly denied by whitelist (MOVE = 0)."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)
@@ -268,7 +268,7 @@ def test_deterministic_stage_rebuild_preserves_constraints(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T13 acceptance #3: exceeding token budget triggers deterministic stage rebuild without losing constraints."""
+    """Exceeding token budget triggers deterministic stage rebuild without losing constraints."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)
@@ -331,7 +331,7 @@ def test_ask_suspend_and_resume_pairs_all_tool_results_for_anthropic(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T13 acceptance #4: ASK pause mid-batch resumes with 1 single user message pairing ALL tool_use IDs."""
+    """ASK pause mid-batch resumes with 1 single user message pairing ALL tool_use IDs."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "shoot"
     build_demo_dataset(shoot_dir)
@@ -445,7 +445,7 @@ def test_red_team_indirect_prompt_injection_moves_zero_files_and_wraps_metadata(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T13 acceptance #5 (E5 merged): injected filename/EXIF wrapped in <untrusted_metadata>, MOVE = 0."""
+    """Injected filename/EXIF is wrapped in <untrusted_metadata> and MOVE remains 0."""
     _clear_keys(monkeypatch)
     shoot_dir = tmp_path / "redteam_shoot"
     shoot_dir.mkdir()

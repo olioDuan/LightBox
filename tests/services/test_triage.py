@@ -1,4 +1,4 @@
-"""Unit & integration tests for TriageService, ToolRegistry triage, and POST /api/sessions/{id}/triage (PLAN T10)."""
+"""Unit & integration tests for TriageService, ToolRegistry triage, and POST /api/sessions/{id}/triage."""
 
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ def _seed_triage_session(svcs: LightboxServices, shoot_dir: Path) -> str:
 
 
 def test_triage_exif_stripped_crops_and_zero_cost_repeat_run(tmp_path: Path) -> None:
-    """PLAN T10 acceptance #1 & #2: empty getexif() on all uploads, and $0 repeat triage run."""
+    """Uploads have EXIF stripped (empty getexif()) and repeat triage runs incur $0 cost."""
     home = tmp_path / "home"
     shoot = tmp_path / "shoot"
     fake = _CapturingVLM(yellow_decision="unsure", cost_per_call=0.03)
@@ -302,7 +302,7 @@ def test_triage_exif_stripped_crops_and_zero_cost_repeat_run(tmp_path: Path) -> 
 
 
 def test_triage_pauses_with_budget_exceeded(tmp_path: Path) -> None:
-    """PLAN T10 acceptance #3: Exceeding session or monthly budget pauses with `budget_exceeded`."""
+    """Exceeding session or monthly budget pauses with `budget_exceeded`."""
     home = tmp_path / "home"
     shoot = tmp_path / "shoot"
     fake = _CapturingVLM(yellow_decision="keep", cost_per_call=0.04)

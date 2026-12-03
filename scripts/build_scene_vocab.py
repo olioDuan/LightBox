@@ -1,4 +1,4 @@
-"""One-shot generator for bundled SigLIP 2 photography scene/motion vocabulary embeddings (PLAN T11).
+"""One-shot generator for bundled SigLIP 2 photography scene/motion vocabulary embeddings.
 
 Run once whenever `SCENE_VOCAB` in `lightbox.models.embedder` changes:
     uv run python scripts/build_scene_vocab.py

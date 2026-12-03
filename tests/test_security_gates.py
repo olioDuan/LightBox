@@ -1,4 +1,4 @@
-"""Unit tests verifying T01 CI security & architecture boundary gates (SPEC §2.2, §10.2(1))."""
+"""Unit tests verifying CI security & architecture boundary gates."""
 
 from __future__ import annotations
 

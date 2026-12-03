@@ -1,4 +1,4 @@
-"""Tests for T18 post-cull people auto-classification, clustering, strict grouping, and SafeFS export."""
+"""Tests for post-cull people auto-classification, clustering, strict grouping, and SafeFS export."""
 
 from __future__ import annotations
 
@@ -217,7 +217,7 @@ def test_align_face_arcface_uses_5pt_similarity_transform() -> None:
 
 
 def test_people_auto_classification_all_acceptance_criteria(tmp_path: Path) -> None:
-    """Verify all 5 T18 acceptance criteria:
+    """Verify core people clustering and export behavior:
     1. Label 1-2 samples for Bob/Alice -> remaining solo shots auto-grouped (incl. cross-session).
     2. Bob + Alice photo -> strictly in `多人合影`, never mixed into solo groups.
     3. Marking bystander face in a 2-face photo as `ignored` -> photo moves into solo group.

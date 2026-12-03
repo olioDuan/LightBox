@@ -1,4 +1,4 @@
-"""T07 unit & integration tests: FastAPI local auth, DNS rebinding defense, CSRF, REST e2e, SSE, and server.lock."""
+"""Unit & integration tests for FastAPI local auth, DNS rebinding defense, CSRF, REST e2e, SSE, and server.lock."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _bootstrap_authenticated_client(
 
 
 def test_security_gates_401_cookie_403_csrf_and_403_dns_rebinding(tmp_path: Path) -> None:
-    """PLAN T07 acceptance: no cookie -> 401, missing CSRF -> 403, forged Host/Origin -> 403, no CORS."""
+    """Auth & CSRF checks: no cookie -> 401, missing CSRF -> 403, forged Host/Origin -> 403, no CORS."""
     token = "launch-tok-123"
     paths = get_app_paths(tmp_path / "sec_home")
     app = create_app(app_paths=paths, port=TEST_PORT, bootstrap_token=token)
@@ -116,7 +116,7 @@ def test_full_authenticated_workflow_scan_review_burst_plan_apply_restore(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T07 acceptance: full e2e scan -> image -> verdict/undo -> burst -> draft -> apply -> restore."""
+    """Full e2e scan -> image -> verdict/undo -> burst -> draft -> apply -> restore."""
     shoot = tmp_path / "api_shoot"
     build_demo_dataset(shoot, seed=42)
     client, csrf = _bootstrap_authenticated_client(tmp_path)

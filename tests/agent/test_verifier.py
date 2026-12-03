@@ -1,4 +1,4 @@
-"""Unit tests for the two-layer Independent Verifier (SPEC §7.5, PLAN T12)."""
+"""Unit tests for the two-layer Independent Verifier."""
 
 from __future__ import annotations
 

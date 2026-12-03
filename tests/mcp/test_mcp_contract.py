@@ -1,4 +1,4 @@
-"""In-memory MCP Client contract tests, Streamable HTTP Origin defense, and LocalUIBridge tests (SPEC §8, PLAN T09)."""
+"""In-memory MCP Client contract tests, Streamable HTTP Origin defense, and LocalUIBridge tests."""
 
 from __future__ import annotations
 
@@ -405,7 +405,7 @@ def test_mcp_quarantine_to_custom_dir_with_chat_approval(
 
 
 def test_streamable_http_enforces_origin_and_host_dns_rebinding_defense(tmp_path: Path) -> None:
-    """Streamable HTTP MCP endpoint must reject forged Origin and Host headers (SPEC §8.1, §10.2(3))."""
+    """Streamable HTTP MCP endpoint must reject forged Origin and Host headers."""
     paths = get_app_paths(tmp_path / "home")
     bundle = create_mcp_server(app_paths=paths, auto_start_ui=False)
     app = create_streamable_http_app(bundle, port=8766)

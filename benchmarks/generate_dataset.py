@@ -1,4 +1,4 @@
-"""Standalone entrypoint for synthetic demo & E1 dataset generation (SPEC §11.1)."""
+"""Standalone entrypoint for generating synthetic demo and benchmark photo datasets."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from lightbox.services.synth import (
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate Lightbox synthetic demo or E1 dataset.")
+    parser = argparse.ArgumentParser(description="Generate a LightBox synthetic demo or benchmark dataset.")
     parser.add_argument("output_dir", type=Path, help="Destination directory for synthetic JPEGs")
     parser.add_argument("--kind", choices=("demo", "e1"), default="demo")
     parser.add_argument("--seed", type=int, default=42)

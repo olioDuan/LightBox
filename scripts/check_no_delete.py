@@ -1,4 +1,4 @@
-"""Custom AST static gate forbidding file deletion primitives (SPEC §10.2(1)).
+"""Custom AST static gate forbidding file deletion primitives.
 
 Complements ruff TID251 by intercepting instance method calls `.unlink()` and
 `.rmdir()` (which TID251 cannot catch on `Path` instances), as well as direct
@@ -16,11 +16,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SCAN_DIRS = ("src", "scripts", "eval")
+DEFAULT_SCAN_DIRS = ("src", "scripts", "benchmarks")
 
-# Narrow whitelist for `<APP_DATA_DIR>/cache/` LRU cleanup ONLY (SPEC §10.2(1)).
-# T04 should isolate cache eviction into `src/lightbox/core/cache_lru.py` (invoked
-# by `core/preview.py`) and enforce a runtime `is_relative_to(cache_dir)` guard
+# Narrow whitelist for `<APP_DATA_DIR>/cache/` LRU cleanup only.
+# Cache eviction is isolated in `src/lightbox/core/cache_lru.py` (invoked
+# by `core/preview.py`) and enforces a runtime `is_relative_to(cache_dir)` guard
 # before unlinking any cached file.
 CACHE_CLEANUP_WHITELIST: frozenset[str] = frozenset(
     {
@@ -28,7 +28,7 @@ CACHE_CLEANUP_WHITELIST: frozenset[str] = frozenset(
     }
 )
 
-# Narrow whitelist for SafeFS non-overwriting rename primitive ONLY (SPEC §10.2(2)).
+# Narrow whitelist for SafeFS non-overwriting rename primitive only.
 SAFE_FS_RENAME_WHITELIST: frozenset[str] = frozenset(
     {
         "src/lightbox/fs/safe_fs.py",
@@ -140,7 +140,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                             path=self.file_path,
                             line=node.lineno,
                             col=node.col_offset,
-                            message=f"Forbidden call `{orig_mod}.{func.attr}()` (SPEC §10.2).",
+                            message=f"Forbidden call `{orig_mod}.{func.attr}()`.",
                         )
                     )
                     self.generic_visit(node)
@@ -152,10 +152,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                                 path=self.file_path,
                                 line=node.lineno,
                                 col=node.col_offset,
-                                message=(
-                                    f"Forbidden call `{orig_mod}.{func.attr}()` outside SafeFS "
-                                    "(SPEC §10.2(2))."
-                                ),
+                                message=f"Forbidden call `{orig_mod}.{func.attr}()` outside SafeFS.",
                             )
                         )
                     self.generic_visit(node)
@@ -167,10 +164,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                                 path=self.file_path,
                                 line=node.lineno,
                                 col=node.col_offset,
-                                message=(
-                                    f"Forbidden call `{orig_mod}.{func.attr}()` outside config_io "
-                                    "(SPEC §10.2)."
-                                ),
+                                message=f"Forbidden call `{orig_mod}.{func.attr}()` outside config_io.",
                             )
                         )
                     self.generic_visit(node)
@@ -183,10 +177,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                         path=self.file_path,
                         line=node.lineno,
                         col=node.col_offset,
-                        message=(
-                            f"Forbidden `.{func.attr}()` call outside cache LRU whitelist "
-                            "(SPEC §10.2)."
-                        ),
+                        message=f"Forbidden `.{func.attr}()` call outside cache LRU whitelist.",
                     )
                 )
             # 3. Check `.rename()` on any instance (overwrites on POSIX)
@@ -196,10 +187,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                         path=self.file_path,
                         line=node.lineno,
                         col=node.col_offset,
-                        message=(
-                            f"Forbidden `.{func.attr}()` call outside SafeFS whitelist "
-                            "(SPEC §10.2(2))."
-                        ),
+                        message=f"Forbidden `.{func.attr}()` call outside SafeFS whitelist.",
                     )
                 )
         elif isinstance(func, ast.Name):
@@ -210,7 +198,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                         path=self.file_path,
                         line=node.lineno,
                         col=node.col_offset,
-                        message=f"Forbidden call `{qualified}()` (SPEC §10.2).",
+                        message=f"Forbidden call `{qualified}()`.",
                     )
                 )
             elif func.id in self._safe_fs_only_aliases and not self.allow_safe_fs_rename:
@@ -220,7 +208,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                         path=self.file_path,
                         line=node.lineno,
                         col=node.col_offset,
-                        message=f"Forbidden call `{qualified}()` outside SafeFS (SPEC §10.2(2)).",
+                        message=f"Forbidden call `{qualified}()` outside SafeFS.",
                     )
                 )
             elif func.id in self._config_io_only_aliases and not self.allow_config_io_replace:
@@ -230,7 +218,7 @@ class _NoDeleteVisitor(ast.NodeVisitor):
                         path=self.file_path,
                         line=node.lineno,
                         col=node.col_offset,
-                        message=f"Forbidden call `{qualified}()` outside config_io (SPEC §10.2).",
+                        message=f"Forbidden call `{qualified}()` outside config_io.",
                     )
                 )
 

@@ -1,4 +1,4 @@
-"""T05 unit tests: deterministic detection pipeline, InsightFace decoder/thresholds, bursts, guards, and i18n."""
+"""Unit tests for deterministic detection pipeline, InsightFace decoder/thresholds, bursts, guards, and i18n."""
 
 from __future__ import annotations
 
@@ -296,7 +296,7 @@ def test_scrfd_decoder_decodes_bbox_and_5point_landmarks() -> None:
 
 
 def test_group_photo_small_face_stored_with_landmarks_and_no_false_oof(tmp_path: Path) -> None:
-    """PLAN T05: 0.5% area small face in group photo stored with 5-pt landmarks & no OOF warning."""
+    """Small face (0.5% area) in a group photo is stored with 5-pt landmarks & no OOF warning."""
     img = _make_sharp_scene(512, 512, seed=21)
     # Soften a tiny 36x36 region (area_ratio = 1296 / 262144 ~= 0.00494 ~= 0.5%)
     img[100:136, 100:136] = 128
@@ -414,7 +414,7 @@ def test_subject_face_out_of_focus_caps_at_yellow_never_red() -> None:
 
 
 def test_creative_protection_hard_rules(tmp_path: Path) -> None:
-    """Verify every creative-intent protection hard rule in SPEC §4.3 & PLAN T05."""
+    """Verify every creative-intent protection guard rule."""
     sharp = _make_sharp_scene(512, 512, seed=31)
     severely_blurred = _apply_disk_defocus(sharp, radius=11)
     m_blur = compute_image_metrics(severely_blurred)

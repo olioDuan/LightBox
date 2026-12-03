@@ -1,4 +1,4 @@
-"""T06 unit & integration tests: JobRunner resume/cache/pool, Services, one-click obvious rejects, CLI, and E1 gate."""
+"""Unit & integration tests for JobRunner resume/cache/pool, Services, one-click obvious rejects, CLI, and benchmark gate."""
 
 from __future__ import annotations
 
@@ -277,7 +277,7 @@ def test_cli_demo_and_doctor_under_30s(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PLAN T06: `lightbox demo` completes zero-Key/zero-network in <30s; `lightbox doctor` passes."""
+    """`lightbox demo` completes offline with zero API keys in <30s; `lightbox doctor` passes."""
     home = tmp_path / "cli_home"
     demo_dir = tmp_path / "cli_demo_shoot"
     monkeypatch.setenv("LIGHTBOX_HOME", str(home))
@@ -311,7 +311,7 @@ def test_cli_demo_and_doctor_under_30s(
 
 
 def test_e1_synthetic_ci_gate_meets_hard_thresholds(tmp_path: Path) -> None:
-    """PLAN T06 & SPEC §11.2: E1 gate achieves red FPR < 1%, obvious recall >= 75%, exempt mislabel == 0%."""
+    """Synthetic detection benchmark achieves red FPR < 1%, obvious recall >= 75%, exempt mislabel == 0%."""
     report = run_e1_evaluation(tmp_path / "e1_run", sensitivity="conservative", max_workers=1)
     assert report.red_fpr < 0.01, f"Red FPR too high: {report.red_fpr:.4f}; failures={report.failures}"
     assert report.obvious_reject_recall >= 0.75, (

@@ -1,4 +1,4 @@
-"""Unit tests for unified ToolRegistry schemas, risk gating, validation, and redaction (SPEC §7.3, §8.2)."""
+"""Unit tests for unified ToolRegistry schemas, risk gating, validation, and redaction."""
 
 from __future__ import annotations
 

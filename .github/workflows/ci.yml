@@ -26,17 +26,17 @@ jobs:
       - name: Sync Python 3.12 environment
         run: uv sync --python 3.12
 
-      - name: Ruff lint (including TID251 no-delete/no-overwrite gate)
+      - name: Lint (ruff)
         run: uv run ruff check .
 
-      - name: Custom AST no-delete check
+      - name: Static no-delete check
         run: uv run python scripts/check_no_delete.py
 
-      - name: Import-linter architecture boundary check
+      - name: Architecture boundary check
         run: uv run lint-imports
 
-      - name: Mypy static type check
+      - name: Type check (mypy)
         run: uv run mypy src
 
-      - name: Pytest (offline unit tests + sqlite-vec extension load check)
+      - name: Test suite (pytest)
         run: uv run pytest

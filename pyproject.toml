@@ -5,9 +5,28 @@ build-backend = "hatchling.build"
 [project]
 name = "lightbox-cull"
 version = "0.1.0"
-description = "Local-first photo culling and intelligent selection system"
+description = "Local-first photo culling app and MCP server with reversible quarantine"
+readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
+keywords = [
+    "photography",
+    "photo-culling",
+    "raw",
+    "mcp",
+    "local-first",
+    "desktop",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics",
+]
 dependencies = [
     "anthropic>=2.14.0",
     "exifread>=3.0.0",
@@ -39,6 +58,11 @@ desktop = [
     "pywebview>=5.3",
 ]
 
+[project.urls]
+Homepage = "https://github.com/olioDuan/LightBox"
+Repository = "https://github.com/olioDuan/LightBox"
+Issues = "https://github.com/olioDuan/LightBox/issues"
+
 [project.scripts]
 lightbox = "lightbox.cli:main"
 
@@ -63,20 +87,20 @@ python-preference = "only-managed"
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["src", "tests", "scripts", "eval"]
+src = ["src", "tests", "scripts", "benchmarks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "TID"]
 ignore = ["E501"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"os.remove".msg = "Hard deletion is forbidden in Lightbox (SPEC §10.2). Use SafeFS quarantine instead."
-"os.unlink".msg = "Hard deletion is forbidden in Lightbox (SPEC §10.2). Use SafeFS quarantine instead."
-"os.rmdir".msg = "Hard deletion is forbidden in Lightbox (SPEC §10.2). Use SafeFS quarantine instead."
-"os.rename".msg = "Raw os.rename silently overwrites on POSIX (SPEC §10.2(2)). Use SafeFS.rename_same_volume instead."
-"os.replace".msg = "Overwriting rename is forbidden in Lightbox (SPEC §10.2). Use SafeFS non-overwriting rename instead."
-"shutil.rmtree".msg = "Recursive deletion is forbidden in Lightbox (SPEC §10.2)."
-"shutil.move".msg = "Cross-volume copy+delete move is forbidden in Lightbox (SPEC §10.2). Use SafeFS.rename_same_volume instead."
+"os.remove".msg = "Hard deletion is forbidden in LightBox. Use SafeFS quarantine instead."
+"os.unlink".msg = "Hard deletion is forbidden in LightBox. Use SafeFS quarantine instead."
+"os.rmdir".msg = "Hard deletion is forbidden in LightBox. Use SafeFS quarantine instead."
+"os.rename".msg = "Raw os.rename silently overwrites on POSIX. Use SafeFS.rename_same_volume instead."
+"os.replace".msg = "Overwriting rename is forbidden in LightBox. Use SafeFS non-overwriting rename instead."
+"shutil.rmtree".msg = "Recursive deletion is forbidden in LightBox."
+"shutil.move".msg = "Cross-volume copy+delete move is forbidden in LightBox. Use SafeFS.rename_same_volume instead."
 
 [tool.ruff.lint.per-file-ignores]
 # SafeFS is the sole module allowed to call os.rename (with prior non-overwrite check);

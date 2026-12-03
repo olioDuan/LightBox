@@ -1,4 +1,4 @@
-"""Step 5 unit tests: cross-platform `lightbox install-app` (macOS .app / Windows .lnk / Linux .desktop)."""
+"""Unit tests for cross-platform `lightbox install-app` (macOS .app / Windows .lnk / Linux .desktop)."""
 
 from __future__ import annotations
 
