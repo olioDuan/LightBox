@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lightbox-cull"
-version = "0.1.1"
+version = "0.1.2"
 description = "Local-first photo culling app and MCP server with reversible quarantine"
 readme = "README.md"
 license = "Apache-2.0"
