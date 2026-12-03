@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import threading
 import time
+import uuid
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,9 +52,23 @@ from lightbox.store import (
 DEFAULT_FACE_COSINE_THRESHOLD = 0.42
 SIMILAR_CANDIDATE_MIN_COSINE = 0.22
 SIMILAR_CANDIDATE_LIMIT = 4
+PEOPLE_UNDO_MAX_STEPS = 20
 GROUP_KEY_GROUP_PHOTO = "group_photo"
 GROUP_KEY_UNNAMED = "unnamed"
 GROUP_KEY_NO_FACE = "no_face"
+
+
+@dataclass(frozen=True, slots=True)
+class _PeopleUndoEntry:
+    undo_id: str
+    action: str
+    people: tuple[PersonRecord, ...]
+    assignments: tuple[FaceAssignmentRecord, ...]
+    created_at: float
+
+
+_PEOPLE_UNDO_LOCK = threading.Lock()
+_PEOPLE_UNDO_STACKS: dict[str, deque[_PeopleUndoEntry]] = {}
 
 
 class PeopleError(ValueError):
@@ -830,6 +847,59 @@ class PeopleService:
         self.repo.upsert_face_assignments(updates)
         return len(clusters_id)
 
+    def _undo_key(self) -> str:
+        return str(self.app_paths.db_file.resolve())
+
+    def _capture_snapshot(self) -> tuple[tuple[PersonRecord, ...], tuple[FaceAssignmentRecord, ...]]:
+        return (
+            tuple(self.repo.list_people()),
+            tuple(self.repo.list_face_assignments()),
+        )
+
+    def _push_undo(
+        self,
+        action: str,
+        snapshot: tuple[tuple[PersonRecord, ...], tuple[FaceAssignmentRecord, ...]],
+    ) -> str:
+        entry = _PeopleUndoEntry(
+            undo_id=f"pundo_{uuid.uuid4().hex[:12]}",
+            action=action,
+            people=snapshot[0],
+            assignments=snapshot[1],
+            created_at=time.time(),
+        )
+        key = self._undo_key()
+        with _PEOPLE_UNDO_LOCK:
+            stack = _PEOPLE_UNDO_STACKS.get(key)
+            if stack is None:
+                stack = deque(maxlen=PEOPLE_UNDO_MAX_STEPS)
+                _PEOPLE_UNDO_STACKS[key] = stack
+            stack.append(entry)
+        return entry.undo_id
+
+    def undo_depth(self) -> int:
+        """Return how many people-labeling mutations are currently available to undo."""
+        key = self._undo_key()
+        with _PEOPLE_UNDO_LOCK:
+            stack = _PEOPLE_UNDO_STACKS.get(key)
+            return len(stack) if stack is not None else 0
+
+    def undo_last_label(self) -> dict[str, Any]:
+        """Atomically restore the previous `people` and `face_assignments` snapshot."""
+        key = self._undo_key()
+        with _PEOPLE_UNDO_LOCK:
+            stack = _PEOPLE_UNDO_STACKS.get(key)
+            if not stack:
+                raise PeopleError("No recent people action to undo.")
+            entry = stack.pop()
+            remaining = len(stack)
+        self.repo.restore_people_snapshot(entry.people, entry.assignments)
+        return {
+            "undo_id": entry.undo_id,
+            "undone_action": entry.action,
+            "remaining_undo_count": remaining,
+        }
+
     def _resolve_target_faces(
         self,
         *,
@@ -841,9 +911,33 @@ class PeopleService:
         if faces:
             targets.extend((str(fp), int(fi)) for fp, fi in faces)
         if cluster_id:
-            for a in self.repo.list_face_assignments():
+            all_assignments = {
+                (a.content_fp, a.face_idx): a for a in self.repo.list_face_assignments()
+            }
+            cluster_hits: list[tuple[str, int]] = []
+            for a in all_assignments.values():
                 if a.cluster_id == cluster_id and a.status == "unassigned":
-                    targets.append((a.content_fp, a.face_idx))
+                    cluster_hits.append((a.content_fp, a.face_idx))
+            # Also resolve fallback virtual cluster IDs synthesized by `get_people_groups()`
+            # for detected faces that do not yet have a persisted `face_assignments` row.
+            if not cluster_hits:
+                seen_fps: set[str] = set()
+                for photo, _sess in self._list_kept_photos(session_id=None):
+                    fp = photo.primary_content_fp
+                    if fp in seen_fps:
+                        continue
+                    seen_fps.add(fp)
+                    for f in self.repo.list_faces(fp):
+                        if float(f.area_ratio or 0.0) < FACE_STORE_MIN_AREA_RATIO:
+                            continue
+                        asgn = all_assignments.get((fp, f.idx))
+                        if asgn is not None and (
+                            asgn.status != "unassigned" or asgn.cluster_id is not None
+                        ):
+                            continue
+                        if _stable_id("clu", f"{fp}:{f.idx}") == cluster_id:
+                            cluster_hits.append((fp, f.idx))
+            targets.extend(cluster_hits)
         if person_id:
             for a in self.repo.list_face_assignments():
                 if a.person_id == person_id and a.status == "assigned":
@@ -866,6 +960,8 @@ class PeopleService:
         if not clean_name:
             raise PeopleError("Person name must not be empty.")
 
+        snapshot = self._capture_snapshot()
+
         # Case A: Rename an existing person without merging/targeting faces
         if person_id is not None and cluster_id is None and not faces:
             existing_person = self.repo.get_person(person_id)
@@ -885,6 +981,7 @@ class PeopleService:
                 created_at=existing_person.created_at,
             )
             self.repo.upsert_person(updated)
+            self._push_undo("name", snapshot)
             return updated
 
         targets = self._resolve_target_faces(cluster_id=cluster_id, faces=faces, person_id=person_id)
@@ -934,6 +1031,7 @@ class PeopleService:
             ]
         )
         self.recluster_and_match(threshold=threshold)
+        self._push_undo("name", snapshot)
         return person
 
     def label_merge(
@@ -966,20 +1064,20 @@ class PeopleService:
             )
         )
 
+        snapshot = self._capture_snapshot()
+
         # 1. Target is a named person (accepts source person(s) and/or source cluster(s))
         if target_person_id and (src_pids or src_cids):
             dst = self.repo.get_person(target_person_id)
             if dst is None:
                 raise PeopleError(f"Unknown target_person_id: {target_person_id}")
 
-            moved_total = 0
+            # Validate all inputs before mutating so partial failures cannot occur
             for spid in src_pids:
                 if spid == target_person_id:
                     raise PeopleError("Cannot merge a person into themselves.")
                 if self.repo.get_person(spid) is None:
                     raise PeopleError(f"Unknown source_person_id: {spid}")
-                moved_total += self.repo.reassign_person_faces(spid, target_person_id)
-                self.repo.delete_person(spid)
 
             cluster_faces_to_move: list[tuple[str, int]] = []
             for scid in src_cids:
@@ -987,6 +1085,11 @@ class PeopleService:
                 if not targets:
                     raise PeopleError(f"No unassigned faces in cluster {scid!r}.")
                 cluster_faces_to_move.extend(targets)
+
+            moved_total = 0
+            for spid in src_pids:
+                moved_total += self.repo.reassign_person_faces(spid, target_person_id)
+                self.repo.delete_person(spid)
 
             if cluster_faces_to_move:
                 dedup_targets = list(dict.fromkeys(cluster_faces_to_move))
@@ -1008,6 +1111,7 @@ class PeopleService:
                 moved_total += len(dedup_targets)
 
             self.recluster_and_match(threshold=threshold)
+            self._push_undo("merge", snapshot)
             merged_kind = (
                 "person_into_person"
                 if src_pids and not src_cids
@@ -1023,19 +1127,39 @@ class PeopleService:
 
         # 2. Cluster(s) -> Cluster (pin merged angles as user samples and immediately recall similar faces)
         if target_cluster_id and src_cids:
-            moved_total = 0
+            source_faces_all: list[tuple[str, int]] = []
             for scid in src_cids:
                 if scid == target_cluster_id:
                     raise PeopleError("Cannot merge a cluster into itself.")
-                moved = self.repo.reassign_cluster_faces(scid, target_cluster_id)
-                if moved == 0:
+                src_faces = self._resolve_target_faces(cluster_id=scid)
+                if not src_faces:
                     raise PeopleError(f"No unassigned faces in source cluster {scid!r}.")
-                moved_total += moved
+                source_faces_all.extend(src_faces)
+
+            dedup_sources = list(dict.fromkeys(source_faces_all))
+            existing_target_faces = self._resolve_target_faces(cluster_id=target_cluster_id)
+            combined = list(dict.fromkeys([*existing_target_faces, *dedup_sources]))
+            self.repo.upsert_face_assignments(
+                [
+                    FaceAssignmentRecord(
+                        content_fp=fp,
+                        face_idx=fi,
+                        person_id=None,
+                        status="unassigned",
+                        source="user",
+                        confidence=1.0,
+                        cluster_id=target_cluster_id,
+                        updated_at=now,
+                    )
+                    for fp, fi in combined
+                ]
+            )
             self.recluster_and_match(threshold=threshold)
+            self._push_undo("merge", snapshot)
             return {
                 "merged_kind": "cluster_into_cluster",
                 "target_cluster_id": target_cluster_id,
-                "moved_faces": moved_total,
+                "moved_faces": len(dedup_sources),
             }
 
         raise PeopleError(
@@ -1053,6 +1177,7 @@ class PeopleService:
         targets = list(dict.fromkeys((str(fp), int(fi)) for fp, fi in faces))
         if not targets:
             raise PeopleError("At least one face is required for split.")
+        snapshot = self._capture_snapshot()
         now = time.time()
         new_cid = _stable_id("clu", f"split:{targets[0][0]}:{targets[0][1]}:{now:.6f}")
         self.repo.upsert_face_assignments(
@@ -1071,6 +1196,7 @@ class PeopleService:
             ]
         )
         self.recluster_and_match(threshold=threshold)
+        self._push_undo("split", snapshot)
         return {"cluster_id": new_cid, "moved_faces": len(targets)}
 
     def label_reassign(
@@ -1089,6 +1215,7 @@ class PeopleService:
             raise PeopleError(
                 "Reassign requires exactly one of target_person_id or target_cluster_id."
             )
+        snapshot = self._capture_snapshot()
         now = time.time()
         if target_person_id:
             dst = self.repo.get_person(target_person_id)
@@ -1110,6 +1237,7 @@ class PeopleService:
                 ]
             )
             self.recluster_and_match(threshold=threshold)
+            self._push_undo("reassign", snapshot)
             return {
                 "target_person_id": dst.id,
                 "target_cluster_id": None,
@@ -1136,6 +1264,7 @@ class PeopleService:
             ]
         )
         self.recluster_and_match(threshold=threshold)
+        self._push_undo("reassign", snapshot)
         return {
             "target_person_id": None,
             "target_cluster_id": target_cluster_id,
@@ -1152,6 +1281,7 @@ class PeopleService:
         targets = self._resolve_target_faces(cluster_id=cluster_id, faces=faces)
         if not targets:
             raise PeopleError("No target faces or cluster members found to ignore.")
+        snapshot = self._capture_snapshot()
         now = time.time()
         self.repo.upsert_face_assignments(
             [
@@ -1168,6 +1298,7 @@ class PeopleService:
                 for fp, fi in targets
             ]
         )
+        self._push_undo("ignore", snapshot)
         return len(targets)
 
     def get_people_groups(

@@ -1267,6 +1267,7 @@ def create_app(
                         "name": person.name,
                         "is_self": person.is_self,
                     },
+                    "undo_depth": svcs.people.undo_depth(),
                 }
             if body.action == "merge":
                 merged = svcs.people.label_merge(
@@ -1278,13 +1279,13 @@ def create_app(
                     target_person_id=body.target_person_id,
                     threshold=body.threshold,
                 )
-                return {"action": "merge", **merged}
+                return {"action": "merge", **merged, "undo_depth": svcs.people.undo_depth()}
             if body.action == "split":
                 split_res = svcs.people.label_split(
                     faces=face_tuples or [],
                     threshold=body.threshold,
                 )
-                return {"action": "split", **split_res}
+                return {"action": "split", **split_res, "undo_depth": svcs.people.undo_depth()}
             if body.action == "reassign":
                 reassign_res = svcs.people.label_reassign(
                     faces=face_tuples or [],
@@ -1292,14 +1293,26 @@ def create_app(
                     target_cluster_id=body.target_cluster_id,
                     threshold=body.threshold,
                 )
-                return {"action": "reassign", **reassign_res}
+                return {"action": "reassign", **reassign_res, "undo_depth": svcs.people.undo_depth()}
             ignored_count = svcs.people.label_ignore(
                 faces=face_tuples,
                 cluster_id=body.cluster_id,
             )
-            return {"action": "ignore", "ignored_count": ignored_count}
+            return {
+                "action": "ignore",
+                "ignored_count": ignored_count,
+                "undo_depth": svcs.people.undo_depth(),
+            }
         except PeopleError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.post("/api/people/undo")
+    def undo_people_label(svcs: SvcsDep) -> dict[str, Any]:
+        try:
+            res = svcs.people.undo_last_label()
+        except PeopleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return {"action": "undo", **res}
 
     @app.post("/api/people/export")
     async def export_people_groups(

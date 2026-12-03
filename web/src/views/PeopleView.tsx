@@ -112,7 +112,10 @@ function FaceChip({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={onToggle}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
         className={`inline-flex h-7 items-center gap-1 rounded-full pl-3 pr-2 text-xs transition-colors ${
           tone === "ignored"
             ? "cursor-default text-ink-3 line-through"
@@ -353,7 +356,22 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   const [mutating, setMutating] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeCanUndo, setNoticeCanUndo] = useState(false);
+  const [undoDepth, setUndoDepth] = useState(0);
+  const prevSelectionsRef = useRef<ActiveSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  function showInfoNotice(msg: string, canUndo = false) {
+    setNotice(msg);
+    setNoticeCanUndo(canUndo);
+  }
+
+  function recordUndoStep(res: { undo_depth?: number }, prevSel: ActiveSelection) {
+    prevSelectionsRef.current = [...prevSelectionsRef.current.slice(-19), prevSel];
+    setUndoDepth(
+      typeof res.undo_depth === "number" ? res.undo_depth : prevSelectionsRef.current.length,
+    );
+  }
 
   // Close inline face correction popover on Escape
   useEffect(() => {
@@ -442,7 +460,7 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         totalNewly += res.newly_embedded_faces;
         lastClusters = res.unnamed_cluster_count;
       }
-      setNotice(t.peopleIndexDone(totalFaces, totalNewly, lastClusters));
+      showInfoNotice(t.peopleIndexDone(totalFaces, totalNewly, lastClusters), false);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -451,9 +469,59 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
     }
   }
 
+  async function handleUndo() {
+    if (mutating || undoDepth <= 0) return;
+    setMutating(true);
+    setError(null);
+    setActiveFaceMenu(null);
+    try {
+      const res = await api.undoPeopleLabel();
+      setUndoDepth(res.remaining_undo_count);
+      const prevSel = prevSelectionsRef.current.pop();
+      if (prevSel) {
+        setSelection(prevSel);
+      }
+      setMergeTarget("");
+      setNameInput("");
+      showInfoNotice(t.peopleUndoDone, res.remaining_undo_count > 0);
+      await refreshPeople();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  const handleUndoRef = useRef(handleUndo);
+  handleUndoRef.current = handleUndo;
+
+  useEffect(() => {
+    if (undoDepth <= 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "z") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (showExportModal) return;
+      e.preventDefault();
+      void handleUndoRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showExportModal, undoDepth]);
+
   async function handleNameCluster(clusterId: string, e: FormEvent) {
     e.preventDefault();
     if (!nameInput.trim()) return;
+    const prevSel = selection;
     setMutating(true);
     setError(null);
     setNotice(null);
@@ -463,9 +531,10 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         action: "name",
         name: clean,
         cluster_id: clusterId,
-      })) as { person?: { id?: string } };
+      })) as { person?: { id?: string }; undo_depth?: number };
+      recordUndoStep(res, prevSel);
       setNameInput("");
-      setNotice(t.peopleNameSuccess(clean));
+      showInfoNotice(t.peopleNameSuccess(clean), true);
       await refreshPeople();
       if (res.person?.id) {
         setSelection({ kind: "person", personId: res.person.id });
@@ -482,14 +551,16 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   async function handleRenamePerson(personId: string, e: FormEvent) {
     e.preventDefault();
     if (!nameInput.trim()) return;
+    const prevSel = selection;
     setMutating(true);
     setError(null);
     setNotice(null);
     try {
       const clean = nameInput.trim();
-      await api.labelPeople({ action: "name", name: clean, person_id: personId });
+      const res = await api.labelPeople({ action: "name", name: clean, person_id: personId });
+      recordUndoStep(res, prevSel);
       setNameInput("");
-      setNotice(t.peopleNameSuccess(clean));
+      showInfoNotice(t.peopleNameSuccess(clean), true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -500,6 +571,7 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
 
   async function performPairMerge(source: EntityRef, target: EntityRef) {
     if (source.kind === target.kind && source.id === target.id) return;
+    const prevSel = selection;
     // Always preserve named person if one side is named and the other is an unnamed face
     let finalSource = source;
     let finalTarget = target;
@@ -513,8 +585,9 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
     setNotice(null);
     setActiveFaceMenu(null);
     try {
+      let res: { undo_depth?: number };
       if (finalTarget.kind === "person") {
-        await api.labelPeople({
+        res = await api.labelPeople({
           action: "merge",
           source_person_id: finalSource.kind === "person" ? finalSource.id : undefined,
           source_cluster_id: finalSource.kind === "cluster" ? finalSource.id : undefined,
@@ -522,15 +595,16 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         });
         setSelection({ kind: "person", personId: finalTarget.id });
       } else {
-        await api.labelPeople({
+        res = await api.labelPeople({
           action: "merge",
           source_cluster_id: finalSource.id,
           target_cluster_id: finalTarget.id,
         });
         setSelection({ kind: "cluster", clusterId: finalTarget.id });
       }
+      recordUndoStep(res, prevSel);
       setMergeTarget("");
-      setNotice(t.peopleMergeSuccess);
+      showInfoNotice(t.peopleMergeSuccess, true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -544,6 +618,7 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
       .map(parseEntityKey)
       .filter((r): r is EntityRef => r !== null);
     if (refs.length < 2) return;
+    const prevSel = selection;
 
     // Prefer the first named person as target so we keep their name; otherwise the first selected face
     const target = refs.find((r) => r.kind === "person") ?? refs[0];
@@ -555,8 +630,9 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
     setError(null);
     setNotice(null);
     try {
+      let res: { undo_depth?: number };
       if (target.kind === "person") {
-        await api.labelPeople({
+        res = await api.labelPeople({
           action: "merge",
           source_person_ids: sourcePersonIds.length > 0 ? sourcePersonIds : undefined,
           source_cluster_ids: sourceClusterIds.length > 0 ? sourceClusterIds : undefined,
@@ -564,16 +640,17 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
         });
         setSelection({ kind: "person", personId: target.id });
       } else {
-        await api.labelPeople({
+        res = await api.labelPeople({
           action: "merge",
           source_cluster_ids: sourceClusterIds,
           target_cluster_id: target.id,
         });
         setSelection({ kind: "cluster", clusterId: target.id });
       }
+      recordUndoStep(res, prevSel);
       setBatchSelectedKeys([]);
       setBatchMergeMode(false);
-      setNotice(t.peopleMergeSuccess);
+      showInfoNotice(t.peopleMergeSuccess, true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -583,12 +660,19 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   }
 
   async function handleIgnoreCluster(clusterId: string) {
+    const prevSel = selection;
+    const clusterFaces = clusterById.get(clusterId)?.faces;
     setMutating(true);
     setError(null);
     setNotice(null);
     try {
-      await api.labelPeople({ action: "ignore", cluster_id: clusterId });
-      setNotice(t.peopleIgnoreSuccess);
+      const res = await api.labelPeople({
+        action: "ignore",
+        cluster_id: clusterId,
+        faces: clusterFaces && clusterFaces.length > 0 ? clusterFaces : undefined,
+      });
+      recordUndoStep(res, prevSel);
+      showInfoNotice(t.peopleIgnoreSuccess, true);
       const remaining = (data?.unnamed_clusters ?? []).filter((c) => c.cluster_id !== clusterId);
       if (remaining.length > 0) {
         setSelection({ kind: "cluster", clusterId: remaining[0].cluster_id });
@@ -604,16 +688,18 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   }
 
   async function handleIgnoreFace(contentFp: string, faceIdx: number) {
+    const prevSel = selection;
     setMutating(true);
     setError(null);
     setNotice(null);
     setActiveFaceMenu(null);
     try {
-      await api.labelPeople({
+      const res = await api.labelPeople({
         action: "ignore",
         faces: [{ content_fp: contentFp, face_idx: faceIdx }],
       });
-      setNotice(t.peopleIgnoreSuccess);
+      recordUndoStep(res, prevSel);
+      showInfoNotice(t.peopleIgnoreSuccess, true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -623,16 +709,18 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   }
 
   async function handleSplitFace(contentFp: string, faceIdx: number) {
+    const prevSel = selection;
     setMutating(true);
     setError(null);
     setNotice(null);
     setActiveFaceMenu(null);
     try {
-      await api.labelPeople({
+      const res = await api.labelPeople({
         action: "split",
         faces: [{ content_fp: contentFp, face_idx: faceIdx }],
       });
-      setNotice(t.peopleFaceSplitSuccess);
+      recordUndoStep(res, prevSel);
+      showInfoNotice(t.peopleFaceSplitSuccess, true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -642,18 +730,20 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
   }
 
   async function handleReassignFace(contentFp: string, faceIdx: number, target: EntityRef) {
+    const prevSel = selection;
     setMutating(true);
     setError(null);
     setNotice(null);
     setActiveFaceMenu(null);
     try {
-      await api.labelPeople({
+      const res = await api.labelPeople({
         action: "reassign",
         faces: [{ content_fp: contentFp, face_idx: faceIdx }],
         target_person_id: target.kind === "person" ? target.id : undefined,
         target_cluster_id: target.kind === "cluster" ? target.id : undefined,
       });
-      setNotice(t.peopleFaceReassignSuccess(getEntityLabel(target)));
+      recordUndoStep(res, prevSel);
+      showInfoNotice(t.peopleFaceReassignSuccess(getEntityLabel(target)), true);
       await refreshPeople();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1398,7 +1488,15 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
 
       <NoticeDock>
         {notice && (
-          <Notice onDismiss={() => setNotice(null)} dismissLabel={t.uiDismiss}>
+          <Notice
+            onDismiss={() => setNotice(null)}
+            dismissLabel={t.uiDismiss}
+            actions={
+              noticeCanUndo && undoDepth > 0
+                ? [{ label: `${t.actionUndo} ⌘Z`, onClick: () => void handleUndo() }]
+                : []
+            }
+          >
             {notice}
           </Notice>
         )}
@@ -1419,7 +1517,7 @@ export function PeopleView({ onOpenReview }: PeopleViewProps) {
           data={data}
           sessionId={sessionId}
           onClose={() => setShowExportModal(false)}
-          onSuccess={(msg) => setNotice(msg)}
+          onSuccess={(msg) => showInfoNotice(msg, false)}
         />
       )}
     </div>

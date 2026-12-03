@@ -2057,6 +2057,53 @@ class LightboxRepository:
                 )
             return moved
 
+    def restore_people_snapshot(
+        self,
+        people: Sequence[PersonRecord],
+        assignments: Sequence[FaceAssignmentRecord],
+    ) -> None:
+        """Atomically replace `people` and `face_assignments` from an in-memory undo snapshot."""
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM face_assignments")
+            cur.execute("DELETE FROM people")
+            for person in people:
+                cur.execute(
+                    """
+                    INSERT INTO people(
+                        id, name, is_self, cover_content_fp, cover_face_idx, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        person.id,
+                        person.name,
+                        int(person.is_self),
+                        person.cover_content_fp,
+                        person.cover_face_idx,
+                        person.created_at,
+                    ),
+                )
+            for rec in assignments:
+                cur.execute(
+                    """
+                    INSERT INTO face_assignments(
+                        content_fp, face_idx, person_id, status, source,
+                        confidence, cluster_id, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec.content_fp,
+                        rec.face_idx,
+                        rec.person_id,
+                        rec.status,
+                        rec.source,
+                        rec.confidence,
+                        rec.cluster_id,
+                        rec.updated_at,
+                    ),
+                )
+
     # --- Shooting Digest SQL Aggregations (T17, SPEC §13(2)) ---
 
     def _build_digest_base_cte(

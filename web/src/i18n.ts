@@ -330,6 +330,7 @@ const MESSAGES = {
     peopleNameSuccess: (name: string) => `已命名为「${name}」，同人照片已自动跨场次归组。`,
     peopleMergeSuccess: "合并完成！系统已记住多角度特征，并自动归拢了相似照片。",
     peopleIgnoreSuccess: "已标记为忽略（路人/误检），照片分组已自动重新归类。",
+    peopleUndoDone: "已撤销上一步人物整理操作。",
     peopleExportModalTitle: "按人物分组导出副本",
     peopleExportModalDesc:
       "将所选分组内的保留照片按人物子目录复制导出（如 Bob/、多人合影/），原片保持原地不动。",
@@ -995,6 +996,7 @@ const MESSAGES = {
       `Named "${name}" and automatically matched across kept photos.`,
     peopleMergeSuccess: "Merged! Multi-angle samples saved and similar photos updated.",
     peopleIgnoreSuccess: "Marked as ignored (bystander); photo groups updated.",
+    peopleUndoDone: "Undid the last people change.",
     peopleExportModalTitle: "Export copies by person group",
     peopleExportModalDesc:
       "Copy kept photos into per-person subfolders (e.g. Bob/, Group Photos/) without touching originals.",

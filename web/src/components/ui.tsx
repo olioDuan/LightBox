@@ -929,7 +929,7 @@ export function Menu({
         variant="regular"
         role="menu"
         className="fade-enter fixed z-[70] p-2"
-        style={{ ...rootPos, width, borderRadius: 20 }}
+        style={{ position: "fixed", zIndex: 70, ...rootPos, width, borderRadius: 20 }}
         onMouseMove={handleRootMove}
         onMouseLeave={scheduleSubClose}
       >
@@ -983,7 +983,7 @@ export function Menu({
           variant="regular"
           role="menu"
           className="fade-enter fixed z-[71] max-h-[60vh] overflow-y-auto p-2"
-          style={{ ...subPos, width, borderRadius: 20 }}
+          style={{ position: "fixed", zIndex: 71, ...subPos, width, borderRadius: 20 }}
           onMouseEnter={() => {
             apexRef.current = null;
             pendingRef.current = null;

@@ -117,6 +117,14 @@ body {
   flex-shrink: 0;
 }
 
+/* Glisse's unlayered `.lg-glass { position: relative }` overrides Tailwind v4 layered `.fixed`/`.absolute`. */
+.lg-glass.fixed {
+  position: fixed;
+}
+.lg-glass.absolute {
+  position: absolute;
+}
+
 @layer components {
 /* Native form controls: quiet, borderless fields on the table gray */
 .field {

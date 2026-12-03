@@ -1337,9 +1337,19 @@ export const api = {
     target_person_id?: string;
     threshold?: number;
   }) =>
-    apiFetch<Record<string, unknown>>("/api/people/label", {
+    apiFetch<Record<string, unknown> & { undo_depth?: number }>("/api/people/label", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  undoPeopleLabel: () =>
+    apiFetch<{
+      action: "undo";
+      undo_id: string;
+      undone_action: string;
+      remaining_undo_count: number;
+    }>("/api/people/undo", {
+      method: "POST",
     }),
 
   exportPeopleGroups: (payload: {

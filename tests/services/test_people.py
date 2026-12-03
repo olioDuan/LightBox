@@ -957,6 +957,187 @@ def test_people_multi_angle_learning_similar_candidates_and_split_reassign(tmp_p
         assert sorted(p.photo_id for p in alice_grp.photos) == ["p_alice", "p_side", "p_side_2"]
 
 
+def test_virtual_fallback_cluster_ignore_name_and_merge(tmp_path: Path) -> None:
+    """Detected faces without `face_assignments` rows still resolve for ignore, merge, and name."""
+    solo_box = (0.2, 0.2, 0.8, 0.8)
+    shoot = tmp_path / "shoot"
+    paths = get_app_paths(tmp_path / "home_virtual_clu")
+
+    with LightboxServices(app_paths=paths) as svcs:
+        p1 = _write_color_blocks_jpg(shoot / "F1.jpg", [(solo_box, (220, 40, 40))])
+        p2 = _write_color_blocks_jpg(shoot / "F2.jpg", [(solo_box, (40, 220, 40))])
+        p3 = _write_color_blocks_jpg(shoot / "F3.jpg", [(solo_box, (40, 40, 220))])
+        _seed_kept_photo(
+            svcs,
+            session_id="s_virt",
+            session_name="Virtual",
+            photo_id="p_1",
+            stem="F1",
+            img_path=p1,
+            faces=[(solo_box, 0.15)],
+        )
+        _seed_kept_photo(
+            svcs,
+            session_id="s_virt",
+            session_name="Virtual",
+            photo_id="p_2",
+            stem="F2",
+            img_path=p2,
+            faces=[(solo_box, 0.15)],
+        )
+        _seed_kept_photo(
+            svcs,
+            session_id="s_virt",
+            session_name="Virtual",
+            photo_id="p_3",
+            stem="F3",
+            img_path=p3,
+            faces=[(solo_box, 0.15)],
+        )
+
+        # Deliberately do NOT call `index_session` so `face_assignments` is completely empty
+        assert svcs.repo.list_face_assignments() == []
+        initial = svcs.people.get_people_groups()
+        assert len(initial.unnamed_clusters) == 3
+
+        cid_by_stem = {c.photos[0].stem: c.cluster_id for c in initial.unnamed_clusters}
+
+        # 1. Ignore virtual cluster F1 -> moves to `no_face` without raising PeopleError
+        ignored = svcs.people.label_ignore(cluster_id=cid_by_stem["F1"])
+        assert ignored == 1
+        after_ignore = svcs.people.get_people_groups()
+        assert len(after_ignore.unnamed_clusters) == 2
+        assert [p.stem for p in after_ignore.no_face_photos] == ["F1"]
+
+        # 2. Merge virtual cluster F2 into virtual cluster F3 -> 1 cluster with 2 faces
+        merged = svcs.people.label_merge(
+            source_cluster_id=cid_by_stem["F2"],
+            target_cluster_id=cid_by_stem["F3"],
+        )
+        assert merged["moved_faces"] == 1
+        after_merge = svcs.people.get_people_groups()
+        assert len(after_merge.unnamed_clusters) == 1
+        assert after_merge.unnamed_clusters[0].face_count == 2
+
+        # 3. Undo merge + undo ignore restores all 3 virtual clusters
+        u1 = svcs.people.undo_last_label()
+        assert u1["undone_action"] == "merge"
+        assert u1["remaining_undo_count"] == 1
+        assert len(svcs.people.get_people_groups().unnamed_clusters) == 2
+
+        u2 = svcs.people.undo_last_label()
+        assert u2["undone_action"] == "ignore"
+        assert u2["remaining_undo_count"] == 0
+        assert len(svcs.people.get_people_groups().unnamed_clusters) == 3
+        assert svcs.people.get_people_groups().no_face_photos == ()
+
+        # 4. Naming a virtual cluster directly also succeeds
+        person = svcs.people.label_name("Solo", cluster_id=cid_by_stem["F1"])
+        assert person.name == "Solo"
+        assert len(svcs.people.get_people_groups().people) == 1
+
+
+def test_people_multi_step_undo_via_api(tmp_path: Path) -> None:
+    """POST /api/people/undo reverts person merges (restoring deleted people), ignores, and renames in LIFO order."""
+    c_a = (220, 50, 50)
+    c_b = (50, 220, 50)
+    c_c = (50, 50, 220)
+    fake_embedder = FakeFaceEmbedder({c_a: _face_vec(1), c_b: _face_vec(2), c_c: _face_vec(3)})
+    box = (0.2, 0.2, 0.8, 0.8)
+    shoot = tmp_path / "shoot"
+    paths = get_app_paths(tmp_path / "home_api_undo")
+
+    with LightboxServices(app_paths=paths, face_embedder=fake_embedder) as svcs:
+        for idx, (stem, color) in enumerate([("A", c_a), ("B", c_b), ("C", c_c)]):
+            img = _write_color_blocks_jpg(shoot / f"{stem}.jpg", [(box, color)])
+            _seed_kept_photo(
+                svcs,
+                session_id="s_undo",
+                session_name="Undo Shoot",
+                photo_id=f"p_{idx}",
+                stem=stem,
+                img_path=img,
+                faces=[(box, 0.15)],
+            )
+
+    app = create_app(app_paths=paths, port=8765, face_embedder_factory=lambda _s: fake_embedder)
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+    r_auth = client.post(
+        "/api/auth/session",
+        headers={"X-Lightbox-Local-Confirm": "1", "Origin": "http://127.0.0.1:8765"},
+    )
+    assert r_auth.status_code == 200
+    csrf = r_auth.json()["csrf_token"]
+    headers = {"X-Lightbox-CSRF": csrf, "Origin": "http://127.0.0.1:8765"}
+
+    assert client.post("/api/sessions/s_undo/people/index", headers=headers).status_code == 200
+    clusters = client.get("/api/people").json()["unnamed_clusters"]
+    assert len(clusters) == 3
+
+    # Step 1: Name cluster 0 -> Alice
+    r1 = client.post(
+        "/api/people/label",
+        headers=headers,
+        json={"action": "name", "name": "Alice", "cluster_id": clusters[0]["cluster_id"]},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["undo_depth"] == 1
+    alice_id = r1.json()["person"]["id"]
+
+    # Step 2: Name cluster 1 -> Bob
+    r2 = client.post(
+        "/api/people/label",
+        headers=headers,
+        json={"action": "name", "name": "Bob", "cluster_id": clusters[1]["cluster_id"]},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["undo_depth"] == 2
+    bob_id = r2.json()["person"]["id"]
+
+    # Step 3: Merge Bob into Alice (deletes Bob)
+    r3 = client.post(
+        "/api/people/label",
+        headers=headers,
+        json={"action": "merge", "source_person_id": bob_id, "target_person_id": alice_id},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["undo_depth"] == 3
+    after_merge = client.get("/api/people").json()
+    assert [p["name"] for p in after_merge["people"]] == ["Alice"]
+    assert after_merge["people"][0]["photo_count"] == 2
+
+    # Step 4: Ignore cluster 2
+    r4 = client.post(
+        "/api/people/label",
+        headers=headers,
+        json={"action": "ignore", "cluster_id": clusters[2]["cluster_id"]},
+    )
+    assert r4.status_code == 200
+    assert r4.json()["undo_depth"] == 4
+    assert len(client.get("/api/people").json()["unnamed_clusters"]) == 0
+
+    # Undo 4 (ignore) -> cluster 2 comes back
+    u4 = client.post("/api/people/undo", headers=headers)
+    assert u4.status_code == 200
+    assert u4.json()["undone_action"] == "ignore"
+    assert u4.json()["remaining_undo_count"] == 3
+    assert len(client.get("/api/people").json()["unnamed_clusters"]) == 1
+
+    # Undo 3 (person merge) -> Bob is restored as a separate named person!
+    u3 = client.post("/api/people/undo", headers=headers)
+    assert u3.status_code == 200
+    assert u3.json()["undone_action"] == "merge"
+    assert u3.json()["remaining_undo_count"] == 2
+    after_u3 = client.get("/api/people").json()
+    assert sorted(p["name"] for p in after_u3["people"]) == ["Alice", "Bob"]
+    assert all(p["photo_count"] == 1 for p in after_u3["people"])
+
+    # Drain remaining 2 undos, then next undo returns 400
+    assert client.post("/api/people/undo", headers=headers).json()["remaining_undo_count"] == 1
+    assert client.post("/api/people/undo", headers=headers).json()["remaining_undo_count"] == 0
+    assert client.post("/api/people/undo", headers=headers).status_code == 400
+
+
 def _normalize_vec_test(v: NDArray[np.float32]) -> NDArray[np.float32]:
     norm = float(np.linalg.norm(v))
     return (v / norm).astype(np.float32) if norm > 0.0 else v
